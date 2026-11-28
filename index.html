@@ -4471,6 +4471,48 @@ function previewPlans(id){
   const list = readPlans('#' + id).concat(readPlans('#' + id, true)).map((o, i) => ({...o, id: 'pv' + i, price: o.price}));
   const live = list.filter(o => !o.hidden); box.innerHTML = live.length ? plansMarkup(live, false).replace(/ data-(plan|pack|free)=/g, ' data-pv-$1=') : '<div class="by" style="padding:0 12px">Nothing to show yet. Hidden plans are not shown to members.</div>';
 }
+
+/* ---------- fancy font -> simple text (on/off, remembered) ---------- */
+const plainOn = () => { try{ return localStorage.getItem('aj_plain') !== '0'; }catch(e){ return true; } };
+const SMALLCAPS = {'\u1D00':'a','\u0299':'b','\u1D04':'c','\u1D05':'d','\u1D07':'e','\uA730':'f','\u0262':'g','\u029C':'h','\u026A':'i','\u1D0A':'j','\u1D0B':'k','\u029F':'l','\u1D0D':'m','\u0274':'n','\u1D0F':'o','\u1D29':'p','\u1D18':'p','\u01EB':'q','\u0280':'r','\uA731':'s','\u1D1B':'t','\u1D1C':'u','\u1D20':'v','\u1D21':'w','\u028F':'y','\u1D22':'z'};
+function plainText(s){
+  if (s == null) return '';
+  s = String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, m => m).replace(/./gu, ch => SMALLCAPS[ch] || ch);
+  s = s.replace(/[\u200B-\u200D\uFE0E\uFE0F]/g, '');
+  return s.normalize('NFC');
+}
+const titleCase = s => s.toLowerCase().replace(/(^|[\s\-(\/&,])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/\bFm\b/g, 'FM').replace(/\bTv\b/g, 'TV');
+const fixCase = s => (s && /[a-z]/i.test(s) && (s === s.toUpperCase() || s === s.toLowerCase())) ? titleCase(s) : s;
+/* read a Telegram post: "Label : value" lines; the label decides the box, so Author never lands in Platform */
+function readPostText(raw, plain){
+  const T = x => plain ? plainText(x) : String(x);
+  const lines = T(raw).replace(/\r/g, '').split('\n');
+  const KEYS = [['title', /^(story\s*name|story\s*title|title|name)$/], ['status', /^status$/], ['platform', /^(platform|source)$/], ['language', /^language$/],
+    ['author', /^(author|writer|narrator|by)$/], ['genre', /^(main\s*genre|genre)$/], ['sub_genre', /^(sub\s*genre|sub-genre|subgenre)$/], ['episodes_text', /^(episodes?|eps)$/], ['voice', /^voice$/],
+    ['description', /^(story\s*description|description|synopsis|summary|about)$/]];
+  const out = {}; let cur = null;
+  for (let ln of lines){
+    ln = ln.replace(/^[^\p{L}\p{N}]+/u, '').replace(/[\u2022\u25CF]/g, '').trim();                 // drop the leading emoji / bullet
+    const m = ln.match(/^([\p{L}][\p{L}\s\-]{1,24}?)\s*[:\uFF1A\-\u2013\u2014]+\s*(.*)$/u);
+    const key = m ? (KEYS.find(k => k[1].test(m[1].trim().toLowerCase())) || [])[0] : null;
+    if (key){ cur = key; out[key] = (m[2] || '').trim(); }
+    else if (cur && cur !== 'description' && ln && !out[cur]) out[cur] = ln;                         // value written on the next line
+    else if (cur === 'description' && ln) out.description = (out.description ? out.description + ' ' : '') + ln;
+    else if (!ln) { if (cur !== 'description' && out[cur]) cur = null; }
+  }
+  for (const k of ['title', 'status', 'platform', 'language', 'author', 'genre', 'sub_genre', 'voice'])
+    if (out[k]){ out[k] = out[k].replace(/\s+/g, ' ').trim(); if (plain) out[k] = fixCase(out[k]); }
+  if (out.episodes_text){ out.episodes_text = out.episodes_text.replace(/\s+/g, ' ').trim(); if (plain) out.episodes_text = out.episodes_text.replace(/\bto\b/i, 'To'); }
+  if (out.description){ out.description = out.description.trim(); if (plain && out.description === out.description.toLowerCase()) out.description = out.description.replace(/(^\s*|[.!?]\s+)([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/\bi\b/g, 'I'); }
+  if (out.status){ const s = out.status.toLowerCase(); out.status = /complete/.test(s) ? 'Completed' : /upcoming|soon/.test(s) ? 'Upcoming' : /ongoing|running|progress/.test(s) ? 'Ongoing' : out.status; }
+  return out;
+}
+function fillEditor(f, plain){
+  const P = v => (plain && v) ? plainText(v) : v, set = (id, v) => { if (v) $(id).value = P(v); };
+  set('#e_title', plain && f.title ? fixCase(plainText(f.title)) : f.title); set('#e_platform', f.platform); set('#e_author', f.author); set('#e_genre', f.genre); set('#e_sub', f.sub_genre);
+  set('#e_lang', f.language); set('#e_voice', f.voice); set('#e_epstext', f.episodes_text); set('#e_preview', f.description);
+  if (f.status) $('#e_status').value = f.status;
+}
 async function openEditor(id){
   Object.assign(E, {id: id || null, cover: '', photo: ''});
   let s = {status: 'Ongoing', published: true};
@@ -4483,6 +4525,9 @@ async function openEditor(id){
   $('#editor').innerHTML = `<div class="top"><button class="btn ghost small" id="edClose">Back</button><strong>${id ? 'Edit story' : 'Add a story'}</strong></div>
     <label class="field"><span>Auto-fill from your channel's poster post (optional)</span><input id="e_poster" type="url" placeholder="https://t.me/c/1234567890/5"></label>
     <div class="actions" style="margin-bottom:14px"><button class="btn ghost small" id="autofill" type="button">Auto-fill details</button></div>
+    <div class="field"><span>Or paste the Telegram post text (optional)</span><textarea id="e_paste" rows="6" placeholder="Story Name : ...&#10;Platform : ...&#10;Language : ...&#10;Author : ..."></textarea></div>
+    <label class="field check"><input type="checkbox" id="e_plain" ${plainOn() ? 'checked' : ''}><span style="margin:0">Convert fancy fonts to simple text (auto)</span></label>
+    <div class="actions" style="margin-bottom:14px"><button class="btn ghost small" id="readpost" type="button">Read pasted text</button></div>
     <label class="field"><span>Title *</span><input id="e_title" value="${esc(s.title || '')}" maxlength="120"></label>
     <label class="field"><span>Other titles (one per line)</span><textarea id="e_aliases" rows="3" maxlength="3600" placeholder="Names the sources used before or use now">${esc((s.aliases || []).join('\n'))}</textarea><small class="note">Sources rename stories. Members find the story by any of these names; they see the Title above.</small></label>
     <label class="field"><span>Platform (where the story comes from)</span><input id="e_platform" value="${esc(s.platform || '')}" maxlength="60" placeholder="Pocket FM, Kuku FM, YouTube..."></label>
@@ -5101,13 +5146,18 @@ document.addEventListener('click', async e => {
   if (c('.o-del')) return c('.optrow').remove();
   if (c('#photoRemove')){ E.photo = ''; E.cover = ''; $('#e_cover').value = ''; $('#e_photo').value = ''; return paintPhoto(); }
   if (c('#saveStory')) return saveEditor();
+  if (c('#readpost')){
+    const raw = $('#e_paste').value; if (!raw.trim()) return toast('Paste the post text first');
+    const f = readPostText(raw, plainOn()); fillEditor(f, false);
+    return toast(Object.keys(f).length ? 'Details filled in from the post' : 'No "Label : value" lines found', 4000);
+  }
   if (c('#autofill')){
     const link = $('#e_poster').value.trim(); if (!link) return toast('Paste the poster post link first');
     return once('autofill', async () => {
       const b = $('#autofill'); b.disabled = true; b.textContent = 'Reading...';
       try{
         const r = await api('/api/admin/parse', {method: 'POST', retry: false, timeout: 60000, body: JSON.stringify({link})}), f = r.fields || {};
-        const set = (id, v) => { if (v) $(id).value = v; };
+        const set = (id, v) => { if (v) $(id).value = plainOn() ? plainText(v) : v; };
         set('#e_title', f.title); set('#e_author', f.author); set('#e_genre', f.genre); set('#e_sub', f.sub_genre); set('#e_lang', f.language); set('#e_voice', f.voice); set('#e_epstext', f.episodes_text); set('#e_preview', f.description);
         if (f.status) $('#e_status').value = f.status;
         if (r.cover){ E.photo = r.cover; paintPhoto(); }
@@ -5500,6 +5550,7 @@ document.addEventListener('change', e => {
   if (t.id === 'bkFile'){ BK.files = Array.from(t.files || []); const n = $('#bkFileNames'); if (n) n.textContent = BK.files.length ? BK.files.map(f => f.name).join(', ') : ''; }
   if (t.id === 'bkCov'){ BK.covers = Array.from(t.files || []); const n = $('#bkCovNames'); if (n) n.textContent = BK.covers.length ? BK.covers.map(f => f.name).join(', ') : ''; }
 });
+document.addEventListener('change', ev => { if (ev.target && ev.target.id === 'e_plain'){ try{ localStorage.setItem('aj_plain', ev.target.checked ? '1' : '0'); }catch(e){} } });
 </script>
 </body>
 </html>
