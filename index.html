@@ -5302,10 +5302,20 @@ document.addEventListener('click', async e => {
     return once('autofill', async () => {
       const b = $('#autofill'); b.disabled = true; b.textContent = 'Reading...';
       try{
-        const r = await api('/api/admin/parse', {method: 'POST', retry: false, timeout: 60000, body: JSON.stringify({link})}), f = r.fields || {};
-        const set = (id, v) => { if (v) $(id).value = plainOn() ? plainText(v) : v; };
-        set('#e_title', f.title); set('#e_author', f.author); set('#e_genre', f.genre); set('#e_sub', f.sub_genre); set('#e_lang', f.language); set('#e_voice', f.voice); set('#e_epstext', f.episodes_text); set('#e_preview', f.description);
-        if (f.status) $('#e_status').value = f.status;
+        const r = await api('/api/admin/parse', {method: 'POST', retry: false, timeout: 60000, body: JSON.stringify({link})}), f0 = r.fields || {}, plain = plainOn();
+        let f = {...f0};
+        /* if the server also sends the post text itself, read the boxes from its "Label : value" lines (Author -> Author, Platform -> Platform) */
+        const raws = [];
+        (function walk(o, dep){
+          if (o == null || dep > 3) return;
+          if (typeof o === 'string'){ if (o.length > 20 && o.length < 20000 && /(platform|author|language)\s*[:\uFF1A]/i.test(plainText(o))) raws.push(o); }
+          else if (typeof o === 'object') for (const k in o) if (k !== 'cover') walk(o[k], dep + 1);
+        })(r, 0);
+        if (raws.length){ const p = readPostText(raws.sort((a, b) => b.length - a.length)[0], plain); if (p.title || p.platform || p.author) f = {...f0, ...p}; }
+        /* an author that is really a platform name goes to Platform */
+        const PLAT = /^(pocket\s*fm|kuku\s*fm|youtube|audible|storytel|spotify|apple\s*podcasts?|wattpad|pratilipi)$/i;
+        if (f.author && PLAT.test(plainText(f.author).trim()) && !f.platform){ f.platform = f.author; f.author = ''; }
+        fillEditor(f, plain);
         if (r.cover){ E.photo = r.cover; paintPhoto(); }
         toast(r.cover ? 'Details and cover filled in' : 'Details filled in. Add the cover yourself.');
       }catch(err){ toast(adminErr(err), 5000); }
