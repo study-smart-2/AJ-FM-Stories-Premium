@@ -2849,7 +2849,7 @@ function openChat(){
 const playEpisode = ep => sendEpisode(ep, false);      // other callers pass a story as the 2nd argument, so the demo flag lives in its own function
 async function sendEpisode(ep, demo, count){
   if (!ep) return;
-  if (ep.locked){ if (accOf(V.story) !== 'premium') return openVerify(V.id, V.topic || ''); return toast('Locked. Choose a plan to unlock it.'); }
+  if (ep.locked){ if (accOf(V.story) !== 'premium'){ toast('\uD83D\uDD12 Locked. Verify first to unlock this episode.', 3500); return openVerify(V.id, V.topic || ''); } return toast('Locked. Choose a plan to unlock it.'); }
   return once('send' + ep.id, async () => {
     try{
       const r = await api('/api/deliver', {method: 'POST', retry: false, timeout: 60000, body: JSON.stringify({episode_id: ep.id, count: count || SENDN(), ...(count > 1 ? {bulk: true} : {}), ...(demo ? {demo: true} : {})})});
@@ -3178,7 +3178,8 @@ function renderEps(){
     <div class="jump"><input id="epJump" type="number" min="1" max="${pages}" inputmode="numeric" placeholder="Go to page (1-${pages})" aria-label="Jump to page"><button class="btn ghost small" id="epGo">Go</button></div>` : '';
   const keep = document.activeElement && document.activeElement.id === 'epq';
   const sendbar = `<div class="by" style="padding:0 16px 6px">Tap an episode and the audio bot opens and sends only that episode to you.</div><div class="chiprow" style="padding:0 16px 10px"><button class="chip" id="openChatBtn">Open chat</button><button class="chip${V.bulkOpen ? ' on' : ''}" id="bulkBtn" aria-expanded="${!!V.bulkOpen}">Bulk get (max ${BULK_MAX})</button></div>${bulkPanel()}`;
-  box.innerHTML = sendbar + ctl + pager + body + (V.total > PAGE_SIZE ? pager.split('<div class="jump">')[0] : '');
+  const vfNote = (V.story && accOf(V.story) !== 'premium' && V.eps.some(e => e.locked)) ? `<div class="by" style="margin:0 16px 10px;padding:10px 12px;border:1px solid var(--gold);border-radius:12px">&#128274; Some episodes are locked. Tap a locked episode to verify and unlock it.</div>` : '';
+  box.innerHTML = vfNote + sendbar + ctl + pager + body + (V.total > PAGE_SIZE ? pager.split('<div class="jump">')[0] : '');
   $('#epf').value = V.filter;
   if (keep){ const i = $('#epq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
   box.dataset.page = V.page;
@@ -5122,7 +5123,7 @@ document.addEventListener('click', async e => {
   if ((m = c('[data-vf]'))) return openVerify(V.id, V.topic || '');
   if ((m = c('#story [data-ep]'))){
     const ep = V.eps.find(v => String(v.id) === m.dataset.ep); if (!ep) return;
-    if (ep.locked){ if (accOf(V.story) !== 'premium') return openVerify(V.id, V.topic || ''); toast('Locked. Choose a plan to unlock it.'); const p = $('#plans'); if (p) p.scrollIntoView({behavior: 'smooth'}); return; }
+    if (ep.locked){ if (accOf(V.story) !== 'premium'){ toast('\uD83D\uDD12 Locked. Verify first to unlock this episode.', 3500); return openVerify(V.id, V.topic || ''); } toast('Locked. Choose a plan to unlock it.'); const p = $('#plans'); if (p) p.scrollIntoView({behavior: 'smooth'}); return; }
     return playEpisode(ep, storyTag(V.story));
   }
   if ((m = c('[data-pg]'))){ const pages = Math.ceil(V.total / PAGE_SIZE), p = Math.min(pages, Math.max(1, V.page + (m.dataset.pg === 'next' ? 1 : -1))); return loadStoryPage(p); }
