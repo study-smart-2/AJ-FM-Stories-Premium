@@ -1696,12 +1696,12 @@ async function loadResults(reset){
   paintResults();
 }
 const noticeHead = `<div class="top" style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px"><h2 class="sec">${'\u{1F514}'} <span data-i="notif"></span></h2><button class="btn ghost small" id="closeNotif" data-i="close"></button></div>`;
-const NF_KIND = {story:['\u{1F195}','story'], eps:['\u2705','eps'], done:['\u{1F3C1}','eps'], missing:['\u26A0\uFE0F','missing']};
+const NF_KIND = {bc:['\u{1F4E3}','all'], story:['\u{1F195}','story'], eps:['\u2705','eps'], done:['\u{1F3C6}','eps'], info:['\u{1F4DD}','eps']};
 function renderNotif(){
   const f = S.nfFilter || 'all', seen = S.nfSeen || 0;
   const items = S.notices.filter(n => f === 'all' || (NF_KIND[n.kind] && NF_KIND[n.kind][1] === f));
-  const chips = S.notices.some(n => NF_KIND[n.kind]) ? `<div class="chips wrap" style="padding:0 16px 10px">${[['all','nfall'],['story','nfstory'],['eps','nfeps'],['missing','nfmiss']].map(([k, t]) => `<button class="chip${f === k ? ' on' : ''}" data-nf="${k}">${tr(t)}</button>`).join('')}</div>` : '';
-  const row = n => { const k = NF_KIND[n.kind], fresh = n.id > seen; return `<div class="mrow"${n.sid ? ` data-nsid="${esc(n.sid)}"` : ''} style="display:flex;gap:10px;align-items:flex-start">${k ? `<span style="font-size:20px;line-height:1.2">${k[0]}</span>` : ''}<div style="min-width:0;flex:1"><b>${esc(n.title)}</b>${n.body && n.body !== n.title ? `<div>${esc(n.body)}</div>` : ''}<div class="by">${new Date(n.ts * 1000).toLocaleString()}</div></div>${fresh ? '<span aria-hidden="true" style="width:8px;height:8px;border-radius:50%;background:var(--gold);flex:none;margin-top:6px"></span>' : ''}</div>`; };
+  const chips = S.notices.some(n => NF_KIND[n.kind]) ? `<div class="chips wrap" style="padding:0 16px 10px">${[['all','nfall'],['story','nfstory'],['eps','nfeps']].map(([k, t]) => `<button class="chip${f === k ? ' on' : ''}" data-nf="${k}">${tr(t)}</button>`).join('')}</div>` : '';
+  const row = n => { const k = NF_KIND[n.kind], fresh = n.id > seen; return `<div class="mrow"${n.sid ? ` data-nsid="${esc(n.sid)}"` : ''} style="display:flex;gap:10px;align-items:flex-start">${k ? `<span style="font-size:20px;line-height:1.2">${k[0]}</span>` : ''}<div style="min-width:0;flex:1"><b>${esc(n.title)}</b>${n.body && n.body !== n.title ? `<div>${esc(n.body)}</div>` : ''}<div class="by">${new Date(n.ts * 1000).toLocaleString()}</div></div>${S.admin ? `<button class="btn ghost small" data-ndel="${n.id}" type="button" aria-label="Delete this message">\u{1F5D1}</button>` : ''}${fresh ? '<span aria-hidden="true" style="width:8px;height:8px;border-radius:50%;background:var(--gold);flex:none;margin-top:6px"></span>' : ''}</div>`; };
   $('#notif').innerHTML = noticeHead + chips + (items.length ? items.map(row).join('') : `<div class="empty">${tr('nonotif')}</div>`);
   applyLang();
 }
@@ -3192,7 +3192,7 @@ async function playFirst(from, demo){
 }
 
 /* ---------- admin ---------- */
-const A = {tab:'stories', sq:'', pub:'', sort:'az', oq:'', ostatus:'', list:[], sub:'all', cols:[], view:'home', csub:'coupons', cbsub:'rules', colsLoaded:false};
+const A = {tab:'stories', sq:'', pub:'', sort:'az', oq:'', ostatus:'', list:[], sub:'all', cols:[], view:'home', csub:'coupons', cbsub:'rules', bsub:'send', colsLoaded:false};
 const M = {sid:null, title:'', topic:'', tname:'', scope:'', page:1, q:'', eps:[], total:0, state:'idle', edit:null, fileName:''};
 const E = {id:null, cover:'', photo:''};
 const INFO = {};                                       // remembers cards so a tap can start playback without another request
@@ -3216,6 +3216,7 @@ const ATABS = [
   {k:'collections', ic:'📚', t:'Collections', d:'Home rows with their own banner'},
   {k:'combos', ic:'🔥', t:'Combinations', d:'Bundle discounts and daily combos'},
   {k:'updates', ic:'📣', t:'Updates', d:'Daily reports and away mode'},
+  {k:'bcast', ic:'📢', t:'Broadcast', d:'Messages, channel story cards, app messages'},
   {k:'feedback', ic:'💡', t:'Feedback', d:'Ideas and suggestions from members'},
   {k:'index', ic:'🗂️', t:'Index Bot', d:'Auto-publish files into stories'},
   {k:'stats', ic:'📊', t:'Analytics', d:'Sales, users and listeners'},
@@ -3229,10 +3230,11 @@ function adminSubs(k){                                           // [key, label,
   if (k === 'coupons') return [['coupons', 'Coupons'], ['banners', 'Offer banners']];
   if (k === 'combos') return [['rules', 'Combination rules'], ['daily', 'Daily combos']];
   if (k === 'index') return IX_VIEWS;
+  if (k === 'bcast') return [['send', 'Send'], ['cards', 'Story cards'], ['history', 'History'], ['notif', 'App messages'], ['chan', 'Channels']];
   return [];
 }
-const getSub = k => k === 'stories' ? A.sub : k === 'orders' ? A.ostatus : k === 'coupons' ? A.csub : k === 'combos' ? A.cbsub : k === 'index' ? IX.view : '';
-function setSubState(k, v){ if (k === 'stories') A.sub = v; else if (k === 'orders') A.ostatus = v; else if (k === 'coupons') A.csub = v; else if (k === 'combos') A.cbsub = v; else if (k === 'index'){ IX.view = v; IX.edit = null; IX.step = 'list'; } }
+const getSub = k => k === 'stories' ? A.sub : k === 'orders' ? A.ostatus : k === 'coupons' ? A.csub : k === 'combos' ? A.cbsub : k === 'index' ? IX.view : k === 'bcast' ? A.bsub : '';
+function setSubState(k, v){ if (k === 'stories') A.sub = v; else if (k === 'orders') A.ostatus = v; else if (k === 'coupons') A.csub = v; else if (k === 'combos') A.cbsub = v; else if (k === 'bcast') A.bsub = v; else if (k === 'index'){ IX.view = v; IX.edit = null; IX.step = 'list'; } }
 function axIn(el){ if (!el) return; el.classList.remove('ax-in'); void el.offsetWidth; el.classList.add('ax-in'); }
 function axCount(el, n){ n = +n || 0; if (!el) return; if (n < 2 || (window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches)){ el.textContent = n; return; } const t0 = performance.now(); const f = t => { const p = Math.min(1, (t - t0) / 650); el.textContent = Math.round(n * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); }
 function paintSubRow(){
@@ -4227,6 +4229,137 @@ function paintTiers(body){
     else if (b.dataset.tgunban){ try{ await api('/api/admin/vf/unban', {method: 'POST', body: JSON.stringify({uid: +b.dataset.tgunban})}); TG.bans = TG.bans.filter(x => String(x.uid) !== b.dataset.tgunban); toast('Unbanned'); tiersRead(root); paintTiers(body); }catch(er){ toast(er.message || 'Could not unban'); } }
   });
 }
+/* ---- Broadcast tab: story cards to channels, broadcast to members, messages of the Mini App bell ---- */
+const BC = {d:null, img:'', imgKb:0, text:'', style:'aj', aud:'all', bt:'', bu:'', ttl:'0', app:true, q:''};
+const BC_SMALL = '\u1d00\u0299\u1d04\u1d05\u1d07\ua730\u0262\u029c\u026a\u1d0a\u1d0b\u029f\u1d0d\u0274\u1d0f\u1d29\u01eb\u0280\ua731\u1d1b\u1d1c\u1d20\u1d21x\u028f\u1d22';   // small caps, the p is U+1D29 like the card
+const BC_KEEP = /\/\w|https?:\/\/|t\.me\/|www\.|[0-9_<>@#\[\]{}=]|\.\w{2,4}\b/;
+const bcSc = t => [...String(t).toLowerCase()].map(ch => { const i = ch.charCodeAt(0) - 97; return ch.length === 1 && i >= 0 && i < 26 ? BC_SMALL[i] : ch; }).join('');
+const bcSans = t => [...String(t).toUpperCase()].map(ch => /^[A-Z]$/.test(ch) ? String.fromCodePoint(0x1D5D4 + ch.charCodeAt(0) - 65) : /^[0-9]$/.test(ch) ? String.fromCodePoint(0x1D7EC + ch.charCodeAt(0) - 48) : ch).join('');
+const bcScp = t => String(t).split('\n').map(l => l.split(' ').map(w => BC_KEEP.test(w) ? w : bcSc(w)).join(' ')).join('\n');
+function bcRender(text, style){
+  text = String(text).trim(); const i = text.indexOf('\n'), first = i < 0 ? text : text.slice(0, i), rest = i < 0 ? '' : text.slice(i + 1);
+  if (style === 'aj') return bcSans(first) + (i < 0 ? '' : '\n' + bcScp(rest));
+  if (style === 'wide') return i >= 0 && first.length <= 60 ? [...first].map(ch => /^[A-Za-z0-9]$/.test(ch) ? String.fromCharCode((ch <= '9' ? 0xFF10 - 48 : ch <= 'Z' ? 0xFF21 - 65 : 0xFF41 - 97) + ch.charCodeAt(0)) : ch).join('') + '\n' + rest : text;
+  return text;
+}
+const bcWhen = t => t ? new Date(t * 1000).toLocaleString() : '-';
+const BC_ST = {sending:'Sending...', done:'Sent', deleting:'Deleting...', deleted:'Deleted from chats', interrupted:'Stopped'};
+const BC_AUD = {all:'All members', buyers:'Buyers', nonbuyers:'Non-buyers', test:'Test (only you)'};
+const BC_KIND = {story:'\u{1F195}', eps:'\u2705', done:'\u{1F3C6}', info:'\u{1F4DD}', bc:'\u{1F4E3}'};
+
+function bcPaintStories(){
+  const box = $('#bc_stories'); if (!box || !BC.d) return;
+  const q = BC.q.trim().toLowerCase(), list = BC.d.stories.filter(s => !q || s.title.toLowerCase().includes(q) || String(s.id).toLowerCase().includes(q)).slice(0, 60);
+  box.innerHTML = list.map(s => `<div class="mrow"><b>${esc(s.title)}</b> <span class="by">${esc(s.status)}${s.published ? '' : ' | hidden'}</span>
+    <div class="by">${s.posted ? `<span class="tag live">Posted in ${s.posted} channel${s.posted > 1 ? 's' : ''}</span> ${bcWhen(s.last)}` : 'Not posted yet'}</div>
+    <div class="actions" style="padding:8px 0 0">${s.posted ? `<button class="btn small" data-bcpost="${esc(s.id)}|update" type="button">Update card</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|post" type="button">Post to new channels</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|repost" type="button">Post again</button><button class="btn danger small" data-bcpost="${esc(s.id)}|delete" type="button">Delete cards</button>` : `<button class="btn small" data-bcpost="${esc(s.id)}|post" type="button">Post card now</button>`}</div></div>`).join('') || '<div class="empty">No story found.</div>';
+}
+function bcPaintPreview(){
+  const p = $('#bc_prev'); if (!p) return;
+  p.textContent = BC.text.trim() ? bcRender(BC.text, BC.style) : 'Preview of the message appears here.';
+}
+async function bcastAdmin(body, sig, tab){
+  const d = await api('/api/admin/bcast', {signal: sig}); if (A.tab !== tab) return;
+  BC.d = d; const st = d.settings, au = d.audience;
+  body.innerHTML = `
+  <div class="apane" data-pane="send"><div class="box"><b>&#128226; Broadcast to members</b>
+    <p class="note" style="margin:6px 0 8px">The message goes to the members' bot chats and (if ticked) to the notification bell of the Mini App. You can delete it from every chat and from the app later, under History.${d.busy ? '<br><b>A broadcast is being sent right now.</b>' : ''}</p>
+    <div class="two"><label class="field"><span>Send to</span><select id="bc_aud"><option value="all">All members (${au.all})</option><option value="buyers">Buyers (${au.buyers})</option><option value="nonbuyers">Non-buyers (${au.nonbuyers})</option><option value="test">Only me (test)</option></select></label>
+      <label class="field"><span>Look</span><select id="bc_style"><option value="aj">AJ FM style</option><option value="wide">Wide heading</option><option value="plain">Plain</option></select></label></div>
+    <label class="field"><span>Message (first line = heading)</span><textarea id="bc_text" rows="6" maxlength="3500" placeholder="Heading&#10;Your message..."></textarea></label>
+    <div class="box" id="bc_prev" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0"></div>
+    <label class="field"><span>Photo (optional)</span><input id="bc_img" type="file" accept="image/*"></label><div class="note" id="bc_imgnote"></div>
+    <div class="two"><label class="field"><span>Link button text (optional)</span><input id="bc_bt" maxlength="40" placeholder="Open"></label><label class="field"><span>Link</span><input id="bc_bu" type="url" inputmode="url" placeholder="https://"></label></div>
+    <div class="two"><label class="field"><span>Auto-delete after hours (0 = keep)</span><input id="bc_ttl" type="number" min="0" max="720" inputmode="numeric"></label>
+      <label class="field" style="align-self:end"><span><input type="checkbox" id="bc_app"> Show in app bell</span></label></div>
+    <div class="actions" style="padding:8px 0 0"><button class="btn ghost small" data-bc="test" type="button">Send test to me</button><button class="btn small" data-bc="send" type="button">Send broadcast</button></div></div></div>
+  <div class="apane" data-pane="cards"><div class="box"><b>&#128221; Story cards for the channels</b>
+    <p class="note" style="margin:6px 0 8px">Automatic posting of new stories is <b>${st.auto ? 'ON' : 'OFF'}</b> (change it under Channels). ${d.channels.filter(c => c.enabled).length} channel(s) are on. A card is posted about 45 seconds after a new story is saved. Bulk imports are not posted automatically.</p>
+    <label class="field"><span>Search story</span><input id="bc_q" type="search" placeholder="Story name"></label></div><div id="bc_stories"></div></div>
+  <div class="apane" data-pane="history"><div class="actions" style="margin:0 16px 8px"><button class="btn ghost small" data-bc="refresh" type="button">&#8635; Refresh</button></div>
+    ${d.history.map(h => { const live = h.status === 'done' || h.status === 'interrupted';
+      return `<div class="mrow"><b>#${h.id}</b> <span class="tag ${h.status === 'done' ? 'live' : ''}">${esc(BC_ST[h.status] || h.status)}</span>
+      <div class="by">${bcWhen(h.ts)} | ${esc(BC_AUD[h.audience] || h.audience)}${h.kind === 'photo' ? ' | photo' : ''}</div>
+      <div class="by">Delivered ${h.sent} of ${h.total} | blocked the bot ${h.blocked} | failed ${h.failed}${h.removed ? ' | removed ' + h.removed : ''}</div>
+      <div class="by">${esc(String(h.text).slice(0, 160))}</div>${h.delete_due && h.status === 'done' ? `<div class="by">Auto-delete at ${bcWhen(h.delete_due)}</div>` : ''}
+      <div class="actions" style="padding:8px 0 0">${live ? `<button class="btn danger small" data-bcdel="${h.id}|chats" type="button">Delete from all chats</button>` : ''}${h.notice_id ? `<button class="btn ghost small" data-bcdel="${h.id}|app" type="button">Delete from app only</button>` : ''}</div></div>`; }).join('') || '<div class="empty">No broadcast yet.</div>'}</div>
+  <div class="apane" data-pane="notif"><div class="box"><b>&#128276; Messages in the Mini App bell</b><p class="note" style="margin:6px 0 0">Everything members see under the bell. Delete any message here, or with the bin button inside the bell.</p></div>
+    ${d.notices.map(n => `<div class="mrow" style="display:flex;gap:10px;align-items:flex-start"><span style="font-size:20px">${BC_KIND[n.kind] || '\u{1F514}'}</span><div style="min-width:0;flex:1"><b>${esc(n.title)}</b>${n.body ? `<div>${esc(n.body)}</div>` : ''}<div class="by">${bcWhen(n.ts)}</div></div><button class="btn danger small" data-ndel="${n.id}" type="button">Delete</button></div>`).join('') || '<div class="empty">The bell is empty.</div>'}</div>
+  <div class="apane" data-pane="chan"><div class="box"><b>&#128250; Channels that get the story card</b>
+    <p class="note" style="margin:6px 0 8px">Add the bot to each channel as an admin with <b>Post messages</b>, then add the channel here. Any number of channels.</p>
+    <div class="two"><label class="field"><span>Channel @username, link or -100... id</span><input id="bc_chat" placeholder="@mychannel"></label><button class="btn small" data-bc="addchan" type="button" style="align-self:end">Add</button></div></div>
+    ${d.channels.map(c => `<div class="mrow"><b>${esc(c.title || c.chat_id)}</b> <span class="tag ${c.enabled ? 'live' : ''}">${c.enabled ? 'On' : 'Paused'}</span><div class="by">${c.username ? '@' + esc(c.username) + ' | ' : ''}${esc(c.chat_id)}</div>
+      <div class="actions" style="padding:8px 0 0"><button class="btn small" data-bcchan="${esc(c.chat_id)}|${c.enabled ? 'off' : 'on'}" type="button">${c.enabled ? 'Pause' : 'Turn on'}</button><button class="btn danger small" data-bcchan="${esc(c.chat_id)}|remove" type="button">Remove</button></div></div>`).join('') || '<div class="empty">No channel yet.</div>'}
+    <div class="box"><b>Card settings</b>
+      <label class="field"><span><input type="checkbox" id="bc_auto" ${st.auto ? 'checked' : ''}> Post the card automatically when a new story is added</span></label>
+      <label class="field"><span>Chat Group button link</span><input id="bc_curl" type="url" value="${esc(st.chat_url)}"></label>
+      <label class="field"><span>AJ FM Stories Bot button link</span><input id="bc_burl" type="url" value="${esc(st.bot_url)}"></label>
+      <div class="actions" style="padding:8px 0 0"><button class="btn small" data-bc="savesettings" type="button">Save settings</button></div></div></div>`;
+  $('#bc_aud').value = BC.aud; $('#bc_style').value = BC.style; $('#bc_text').value = BC.text; $('#bc_bt').value = BC.bt; $('#bc_bu').value = BC.bu; $('#bc_ttl').value = BC.ttl; $('#bc_app').checked = BC.app; $('#bc_q').value = BC.q;
+  bcImgNote(); bcPaintPreview(); bcPaintStories();
+}
+function bcImgNote(){ const n = $('#bc_imgnote'); if (n) n.innerHTML = BC.img ? `Photo ready (${BC.imgKb} KB) <button class="btn ghost small" data-bc="rmimg" type="button">Remove photo</button>` : ''; }
+function bcPickImage(inp){
+  const f = inp.files && inp.files[0]; if (!f) return;
+  const img = new Image(), url = URL.createObjectURL(f);
+  img.onload = () => { const k = Math.min(1, 1280 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    BC.img = cv.toDataURL('image/jpeg', .85); BC.imgKb = Math.round(BC.img.length * 0.75 / 1024); URL.revokeObjectURL(url); bcImgNote(); };
+  img.onerror = () => { URL.revokeObjectURL(url); toast('That photo could not be read', 4000); };
+  img.src = url;
+}
+function bcInput(e){
+  const t = e.target; if (!t || !t.id) return;
+  if (t.id === 'bc_text'){ BC.text = t.value; bcPaintPreview(); } else if (t.id === 'bc_style'){ BC.style = t.value; bcPaintPreview(); }
+  else if (t.id === 'bc_aud') BC.aud = t.value; else if (t.id === 'bc_bt') BC.bt = t.value; else if (t.id === 'bc_bu') BC.bu = t.value; else if (t.id === 'bc_ttl') BC.ttl = t.value; else if (t.id === 'bc_app') BC.app = t.checked;
+  else if (t.id === 'bc_q'){ BC.q = t.value; bcPaintStories(); }
+}
+document.addEventListener('input', bcInput);
+document.addEventListener('change', e => { if (e.target && e.target.id === 'bc_img') bcPickImage(e.target); else bcInput(e); });
+function bcClick(c){
+  let m;
+  const run = (key, fn) => { once(key, async () => { try{ await fn(); }catch(e){ toast(adminErr(e), 6000); } }); return true; };
+  const call = async body => { const r = await cpPost('/api/admin/bcast', body); toast(r.note || 'Done', 6000); return r; };
+  if ((m = c('[data-ndel]'))){                                   // the bin button in the bell and in the admin list
+    const nid = +m.dataset.ndel, bc = m.closest('#notif') ? (S.notices.find(n => n.id === nid) || {}).kind === 'bc' : (((BC.d || {}).notices || []).find(n => n.id === nid) || {}).kind === 'bc';
+    if (!confirm('Delete this message from the Mini App?')) return true;
+    const chats = bc && confirm('This was a broadcast. Also delete it from the members\' Telegram chats?\n\nOK = delete there too   Cancel = only from the app');
+    return run('nd' + nid, async () => { await call({action: 'notice_delete', id: nid, chats}); S.notices = S.notices.filter(n => n.id !== nid); if ($('#notif')) renderNotif(); if (A.tab === 'bcast' && $('#abody')) loadAdmin(); });
+  }
+  if ((m = c('[data-bc]'))){
+    const k = m.dataset.bc;
+    if (k === 'refresh'){ loadAdmin(); return true; }
+    if (k === 'rmimg'){ BC.img = ''; BC.imgKb = 0; const f = $('#bc_img'); if (f) f.value = ''; bcImgNote(); return true; }
+    if (k === 'send' || k === 'test'){
+      const test = k === 'test', aud = test ? 'test' : BC.aud, n = test ? 1 : ((BC.d || {}).audience || {})[aud];
+      if (!BC.text.trim()){ toast('Write the message first', 3000); return true; }
+      if (!test && !confirm(`Send this message to ${n} member(s)?`)) return true;
+      return run('bcs', async () => {
+        const r = await call({action: 'send', text: BC.text, style: BC.style, audience: aud, image: BC.img, btn_text: BC.bt, btn_url: BC.bu, ttl_hours: +BC.ttl || 0, in_app: BC.app});
+        if (r.ok && !test){ BC.text = ''; BC.img = ''; BC.imgKb = 0; BC.bt = ''; BC.bu = ''; A.bsub = 'history'; loadAdmin(); }
+      });
+    }
+    if (k === 'addchan') return run('bcc', async () => { const v = $('#bc_chat').value.trim(); if (!v) return toast('Type the channel first', 3000); const r = await call({action: 'channel_add', chat: v}); if (r.ok) loadAdmin(); });
+    if (k === 'savesettings') return run('bcset', async () => { const r = await call({action: 'settings', auto: $('#bc_auto').checked, chat_url: $('#bc_curl').value.trim(), bot_url: $('#bc_burl').value.trim()}); if (r.ok) loadAdmin(); });
+  }
+  if ((m = c('[data-bcpost]'))){
+    const [sid, mode] = m.dataset.bcpost.split('|');
+    if (mode === 'delete' && !confirm('Delete the posted cards from all channels?')) return true;
+    if (mode === 'repost' && !confirm('Post the card again? The old cards stay.')) return true;
+    return run('bcp' + sid, async () => { await call({action: 'post', story_id: sid, mode}); loadAdmin(); });
+  }
+  if ((m = c('[data-bcchan]'))){
+    const [chat, act] = m.dataset.bcchan.split('|');
+    if (act === 'remove' && !confirm('Remove this channel? Cards already posted there stay.')) return true;
+    return run('bcch' + chat, async () => { await call(act === 'remove' ? {action: 'channel_remove', chat} : {action: 'channel_toggle', chat, enabled: act === 'on'}); loadAdmin(); });
+  }
+  if ((m = c('[data-bcdel]'))){
+    const [id, how] = m.dataset.bcdel.split('|');
+    if (!confirm(how === 'chats' ? 'Delete this broadcast from every member chat and from the app?\n\nTelegram may refuse for very old messages.' : 'Delete it from the Mini App bell only?')) return true;
+    return run('bcd' + id, async () => { await call({action: 'delete', id: +id, chats: how === 'chats', inapp: true}); loadAdmin(); });
+  }
+  return false;
+}
+
 async function loadAdmin(){
   closeSheet('sdet');                                  // the details screen would show old numbers after any change
   const body = $('#abody'); if (!body) return;
@@ -4292,6 +4425,8 @@ async function loadAdmin(){
           <div class="two"><label class="field"><span>Days (blank = daily, 0 = off)</span><input type="number" min="0" max="365" inputmode="numeric" class="u_days" placeholder="daily" value="${st.custom_days ? st.days : ''}"></label><label class="field"><span>Time (blank = default)</span><input type="time" class="u_t" value="${st.custom_time ? esc(st.time) : ''}"></label></div>
           <div class="actions" style="padding:6px 0 0"><button class="btn small" data-usave="${esc(st.id)}" type="button">Save</button><button class="btn ghost small" data-usend="${esc(st.id)}" type="button">Send report now</button></div></div>`).join('') || '<div class="empty">No ongoing stories yet.</div>'}`;
       paintAway();
+    } else if (tab === 'bcast'){
+      await bcastAdmin(body, sig, tab);
     } else if (tab === 'feedback'){
       await feedbackAdmin(body, sig, tab);
     } else if (tab === 'tiers'){
@@ -4907,6 +5042,7 @@ function setTab(t){
 document.addEventListener('click', async e => {
   const t = e.target, c = s => t.closest(s);
   let m;
+  if (bcClick(c)) return;
   if (atcClick(c)) return;
   if (homeClick(c)) return;
   if (comboClick(c)) return;
