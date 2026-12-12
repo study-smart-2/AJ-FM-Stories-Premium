@@ -3706,16 +3706,75 @@ const storyBtns = s => `<button class="btn ghost small" data-aedit="${esc(s.id)}
 const stNorm = s => String(s.status || 'Ongoing').trim().toLowerCase();
 const inCollection = s => (A.cols || []).some(c => (c.story_ids || []).map(String).includes(String(s.id)));
 const inSub = (s, k) => k === 'all' ? true : k === 'ongoing' ? !inCollection(s) && stNorm(s) === 'ongoing' : k === 'completed' ? !inCollection(s) && stNorm(s) === 'completed' : k === 'other' ? !inCollection(s) && !['ongoing', 'completed'].includes(stNorm(s)) : ((A.cols.find(c => 'c:' + c.id === k) || {story_ids: []}).story_ids.map(String).includes(String(s.id)));      // a story inside a collection is not shown in the status tabs
+/* Multi-filter panel shared by the Stories tab (FL.stories) and Broadcast > Story cards (FL.cards): genres (tap several, match Any / All), status, language, voice, cover and (cards) posted - all at the same time. */
+const flNew = () => ({genres: new Set(), mode: 'any', status: '', lang: '', voice: '', cover: 'any', posted: '', open: false});
+const FL = {stories: flNew(), cards: flNew()};
+const flCover = s => typeof s.cover === 'boolean' ? s.cover : isImg(s.cover);
+const flStatus = s => { const x = String(s.status || 'Ongoing').trim().toLowerCase(); return x === 'ongoing' || x === 'completed' ? x : 'other'; };
+const flActive = f => f.genres.size + (f.status ? 1 : 0) + (f.lang ? 1 : 0) + (f.voice ? 1 : 0) + (f.cover !== 'any' ? 1 : 0) + (f.posted ? 1 : 0);
+const genreOk = (s, f) => !f || (f === 'none' ? !mainGenres(s).length && !subGenres(s).length : f.startsWith('m:') ? mainGenres(s).includes(f.slice(2)) : subGenres(s).includes(f.slice(2)));
+function flMatch(s, f){
+  if (f.genres.size){ const hit = [...f.genres].map(g => genreOk(s, g)); if (!(f.mode === 'all' ? hit.every(Boolean) : hit.some(Boolean))) return false; }
+  if (f.status && flStatus(s) !== f.status) return false;
+  if (f.lang && String(s.language || '').trim().toLowerCase() !== f.lang.toLowerCase()) return false;
+  if (f.voice && String(s.voice || '').trim().toLowerCase() !== f.voice.toLowerCase()) return false;
+  if (f.cover !== 'any' && flCover(s) !== (f.cover === 'with')) return false;
+  if (f.posted && !!s.posted !== (f.posted === 'yes')) return false;
+  return true;
+}
+function flSummary(f){
+  const g = [...f.genres].map(x => x === 'none' ? 'No genre' : x.slice(2)), P = [];
+  if (g.length) P.push(g.join(f.mode === 'all' ? ' + ' : ' / '));
+  if (f.status) P.push({ongoing: 'Ongoing', completed: 'Completed', other: 'Soon / other'}[f.status]);
+  if (f.lang) P.push(f.lang); if (f.voice) P.push(f.voice);
+  if (f.cover !== 'any') P.push(f.cover === 'with' ? 'With cover' : 'No cover');
+  if (f.posted) P.push(f.posted === 'yes' ? 'Posted' : 'Not posted');
+  return P.join(' | ');
+}
+function flPaint(key){
+  const box = $('#fl_' + key); if (!box) return;
+  const f = FL[key], list = key === 'stories' ? A.list : ((BC.d && BC.d.stories) || []), n = flActive(f);
+  const m = new Map(), sb = new Map(), lg = new Map(), vo = new Map(); let none = 0;
+  list.forEach(s => { const mg = mainGenres(s), sg = subGenres(s); if (!mg.length && !sg.length) none++; mg.forEach(g => m.set(g, (m.get(g) || 0) + 1)); sg.forEach(g => { if (!mg.includes(g)) sb.set(g, (sb.get(g) || 0) + 1); });
+    const l = String(s.language || '').trim(), v = String(s.voice || '').trim(); if (l) lg.set(l, (lg.get(l) || 0) + 1); if (v) vo.set(v, (vo.get(v) || 0) + 1); });
+  const srt = x => [...x.entries()].sort((a, b) => a[0].localeCompare(b[0])), chip = (v, label, c) => `<button class="chip${f.genres.has(v) ? ' on' : ''}" data-flt="${key}" data-fk="g" data-fv="${esc(v)}" type="button" aria-pressed="${f.genres.has(v)}">${esc(label)} <small>${c}</small></button>`;
+  const sel = (k, label, opts, cur) => `<label class="field"><span>${label}</span><select data-flsel="${key}|${k}">${opts.map(([v, tx]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(tx)}</option>`).join('')}</select></label>`;
+  const named = x => [['', 'All'], ...srt(x).map(([g, c]) => [g, `${g} (${c})`])];
+  box.innerHTML = `<div class="actions" style="padding:0 0 8px;align-items:center"><button class="btn ghost small" data-flopen="${key}" type="button" aria-expanded="${f.open}">&#9881; Filters${n ? ' (' + n + ')' : ''} ${f.open ? '&#9652;' : '&#9662;'}</button>${n ? `<button class="btn ghost small" data-flclear="${key}" type="button">Clear all</button>` : ''}</div>
+    ${n && !f.open ? `<div class="by" style="margin:0 0 8px">${esc(flSummary(f))}</div>` : ''}
+    ${f.open ? `<div class="box" style="margin:0 0 10px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>Genre</b><select data-flsel="${key}|mode" aria-label="Match mode" style="max-width:55%"><option value="any"${f.mode === 'any' ? ' selected' : ''}>Match any selected</option><option value="all"${f.mode === 'all' ? ' selected' : ''}>Match all selected</option></select></div>
+      <small class="note">Tap one or more genres.</small>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:170px;overflow:auto;margin:6px 0 10px">${srt(m).map(([g, c]) => chip('m:' + g, g, c)).join('')}${none ? chip('none', 'No genre', none) : ''}</div>
+      ${sb.size ? `<small class="note">Sub genres</small><div style="display:flex;flex-wrap:wrap;gap:6px;max-height:130px;overflow:auto;margin:6px 0 10px">${srt(sb).map(([g, c]) => chip('s:' + g, g, c)).join('')}</div>` : ''}
+      <div class="two" style="margin:0">${sel('status', 'Status', [['', 'All'], ['ongoing', 'Ongoing'], ['completed', 'Completed'], ['other', 'Soon / other']], f.status)}${sel('cover', 'Cover', [['any', 'All'], ['with', 'With a cover'], ['without', 'Without a cover']], f.cover)}</div>
+      <div class="two" style="margin:0">${lg.size ? sel('lang', 'Language', named(lg), f.lang) : ''}${vo.size ? sel('voice', 'Voice', named(vo), f.voice) : ''}${key === 'cards' ? sel('posted', 'Card', [['', 'All'], ['yes', 'Already posted'], ['no', 'Not posted yet']], f.posted) : ''}</div></div>` : ''}`;
+}
+const flRefresh = key => { flPaint(key); if (key === 'stories') paintAdminStories(); else bcPaintStories(); };
+document.addEventListener('click', e => {                         // the filter panel: open / close, genre chips, clear
+  const c = e.target.closest && e.target.closest('[data-flt],[data-flopen],[data-flclear]'); if (!c) return;
+  if (c.dataset.flopen){ const f = FL[c.dataset.flopen]; f.open = !f.open; return flPaint(c.dataset.flopen); }
+  if (c.dataset.flclear){ const k = c.dataset.flclear, o = FL[k].open; FL[k] = flNew(); FL[k].open = o; return flRefresh(k); }
+  const f = FL[c.dataset.flt], v = c.dataset.fv; if (f.genres.has(v)) f.genres.delete(v); else f.genres.add(v); flRefresh(c.dataset.flt);
+});
+document.addEventListener('change', e => {                        // the selects of the panel
+  const s = e.target && e.target.dataset && e.target.dataset.flsel; if (!s) return;
+  const [key, k] = s.split('|'); FL[key][k] = e.target.value; flRefresh(key);
+});
+const epSpanText = (a, b, n) => a != null && b != null ? (a === b ? `Episode ${a}` : `Episodes ${a} to ${b}`) : (n ? `${n} eps` : 'No episodes yet');      // "Episodes A to B"
+const adminEps = s => epSpanText((s.adm || {}).ep_from, (s.adm || {}).ep_to, s.episodes);
+const genreLine = s => { const mg = mainGenres(s), sg = subGenres(s); return mg.length || sg.length ? `<div class="by" style="margin-top:4px">&#129513; <b>${esc(mg.join(', ') || '-')}</b>${sg.length ? ' | ' + esc(sg.join(', ')) : ''}</div>` : ''; };
+const adminList = () => A.list.filter(s => inSub(s, A.sub) && flMatch(s, FL.stories)).sort(SORTS[A.sort] || SORTS.az);
 function paintAdminStories(){
   const box = $('#astories'); if (!box) return;
   if (!adminSubs('stories').some(x => x[0] === A.sub)) A.sub = 'all';
   paintSubRow(); bannerLine();
-  const list = A.list.filter(s => inSub(s, A.sub)).sort(SORTS[A.sort] || SORTS.az);
+  const list = adminList();
   box.innerHTML = list.map(s => { const tp = (s.adm || {}).topics || [], gl = gapLine(s);
     return `<div class="mrow scard" data-sopen="${esc(s.id)}" role="button" tabindex="0" aria-label="Open details of ${esc(s.title)}" style="cursor:pointer">
       <div style="display:flex;gap:12px;align-items:flex-start">${isImg(s.cover) ? `<img src="${esc(s.cover)}" alt="" loading="lazy" style="width:76px;height:76px;object-fit:cover;border-radius:12px;flex:none;background:var(--panel)">` : `<div style="width:76px;height:76px;border-radius:12px;flex:none;background:var(--panel);display:flex;align-items:center;justify-content:center;font-size:26px">${esc(s.cover || '?')}</div>`}
         <div style="min-width:0;flex:1"><h4 style="margin:0 0 4px">${esc(s.title)}</h4>
-          <div><span class="tag idchip" data-cpid="${esc(s.id)}" title="Tap to copy the story ID">ID ${esc(s.id)}</span> ${s.published ? '<span class="tag live">Published</span>' : '<span class="tag warn">Hidden</span>'}${s.featured ? ' <span class="tag gold">Featured</span>' : ''} <span class="tag">${esc(s.status || 'Ongoing')}</span> <span class="tag">${s.episodes} eps</span></div>
+          <div><span class="tag idchip" data-cpid="${esc(s.id)}" title="Tap to copy the story ID">ID ${esc(s.id)}</span> ${s.published ? '<span class="tag live">Published</span>' : '<span class="tag warn">Hidden</span>'}${s.featured ? ' <span class="tag gold">Featured</span>' : ''} <span class="tag">${esc(s.status || 'Ongoing')}</span> <span class="tag">${esc(adminEps(s))}</span></div>
+          ${genreLine(s)}
           ${gl ? `<div class="by" style="color:var(--warn);margin-top:4px">&#9888; Missing episodes: ${esc(gl)}</div>` : ''}</div></div>
       <div style="margin:10px 0 0">${tp.map(t => `<div class="by" style="margin:6px 0 0">${t.name ? `<b>${esc(t.name)}</b><br>` : ''}${secLine(t.s)}</div>`).join('')}</div>
       <div class="actions" style="padding:10px 0 0">${storyBtns(s)}</div></div>`; }).join('') || '<div class="empty">No stories in this tab.</div>'; axIn(box);
@@ -3725,7 +3784,7 @@ async function adminComplete(id, title){
   await once('cmp' + id, async () => { try{ await api('/api/admin/story/complete', {method: 'POST', retry: false, body: JSON.stringify({id})}); toast('Marked as completed'); }catch(e){ toast(adminErr(e)); } loadAdmin(); load(); });
 }
 const SD = {ids: [], i: -1, tok: 0, busy: false, swiped: false};
-const adminVisible = () => A.list.filter(s => inSub(s, A.sub)).sort(SORTS[A.sort] || SORTS.az);       // the same stories, in the same order as the cards
+const adminVisible = () => adminList();       // the same stories, in the same order as the cards
 async function openStoryDetails(id, dir){                    // tap on a story card: every detail on one screen; swipe sideways = next / previous story
   const s0 = A.list.find(x => String(x.id) === String(id)); if (!s0) return;
   SD.ids = adminVisible().map(x => String(x.id)); SD.i = SD.ids.indexOf(String(id)); const tok = ++SD.tok, n = SD.ids.length;
@@ -4231,7 +4290,7 @@ function paintTiers(body){
   });
 }
 /* ---- Broadcast tab: story cards to channels, broadcast to members, messages of the Mini App bell ---- */
-const BC = {d:null, img:'', imgKb:0, text:'', style:'aj', aud:'all', bt:'', bu:'', ttl:'0', app:true, q:''};
+const BC = {d:null, img:'', imgKb:0, text:'', style:'aj', aud:'all', bt:'', bu:'', ttl:'0', app:true, q:'', sel:new Set()};
 const BC_SMALL = '\u1d00\u0299\u1d04\u1d05\u1d07\ua730\u0262\u029c\u026a\u1d0a\u1d0b\u029f\u1d0d\u0274\u1d0f\u1d29\u01eb\u0280\ua731\u1d1b\u1d1c\u1d20\u1d21x\u028f\u1d22';   // small caps, the p is U+1D29 like the card
 const BC_KEEP = /\/\w|https?:\/\/|t\.me\/|www\.|[0-9_<>@#\[\]{}=]|\.\w{2,4}\b/;
 const bcSc = t => [...String(t).toLowerCase()].map(ch => { const i = ch.charCodeAt(0) - 97; return ch.length === 1 && i >= 0 && i < 26 ? BC_SMALL[i] : ch; }).join('');
@@ -4248,12 +4307,48 @@ const BC_ST = {sending:'Sending...', done:'Sent', deleting:'Deleting...', delete
 const BC_AUD = {all:'All members', buyers:'Buyers', nonbuyers:'Non-buyers', test:'Test (only you)'};
 const BC_KIND = {story:'\u{1F195}', eps:'\u2705', done:'\u{1F3C6}', info:'\u{1F4DD}', bc:'\u{1F4E3}'};
 
+const bcEps = s => epSpanText(s.ep_from, s.ep_to, 0);
+function bcFiltered(){
+  const q = BC.q.trim().toLowerCase();
+  return ((BC.d && BC.d.stories) || []).filter(s => (!q || s.title.toLowerCase().includes(q) || String(s.id).toLowerCase().includes(q)) && flMatch(s, FL.cards));
+}
+function bcPaintTools(){                                       // counts, Select / Deselect, Post / Delete selected and all
+  const box = $('#bc_tools'); if (!box || !BC.d) return;
+  const all = bcFiltered(), n = all.filter(s => BC.sel.has(s.id)).length, busy = !!(BC.d.bulk && BC.d.bulk.running), dis = x => x || busy ? ' disabled' : '';
+  box.innerHTML = `<div class="by" style="margin:2px 0 8px">${all.length} stor${all.length === 1 ? 'y' : 'ies'} match | <b>${n}</b> selected</div>
+    <div class="actions" style="padding:0 0 8px"><button class="btn ghost small" data-bcsel="all" type="button"${all.length ? '' : ' disabled'}>&#9745; Select all (${all.length})</button><button class="btn ghost small" data-bcsel="none" type="button"${n ? '' : ' disabled'}>&#9744; Deselect all</button></div>
+    <div class="actions" style="padding:0 0 8px"><button class="btn small" data-bcbulk="post|sel" type="button"${dis(!n)}>Post selected (${n})</button><button class="btn danger small" data-bcbulk="delete|sel" type="button"${dis(!n)}>Delete selected cards</button></div>
+    <div class="actions" style="padding:0"><button class="btn small" data-bcbulk="post|all" type="button"${dis(!all.length)}>Post all story cards (${all.length})</button><button class="btn danger small" data-bcbulk="delete|all" type="button"${dis(!all.length)}>Delete all cards (${all.length})</button></div>`;
+}
+function bcPaintBulk(){                                        // progress of a running (or the last) bulk job
+  const box = $('#bc_bulk'); if (!box || !BC.d) return;
+  const b = BC.d.bulk || {}, name = {post: 'Posting cards', repost: 'Posting cards again', delete: 'Deleting cards'}[b.mode] || '';
+  if (!b.started){ box.innerHTML = ''; return; }
+  const pct = b.total ? Math.round(b.done * 100 / b.total) : 0;
+  box.innerHTML = `<div class="box"><b>${b.running ? '&#9203; ' + name + '...' : '&#10003; Last run: ' + name}</b>
+    <div style="height:8px;border-radius:6px;background:var(--panel);margin:8px 0;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--accent, #2a9d8f)"></div></div>
+    <div class="by">${b.done} of ${b.total} | done ${b.ok} | skipped ${b.skipped} | failed ${b.failed}${b.running && b.current ? '<br>Now: ' + esc(b.current) : ''}</div>
+    ${(b.errors || []).slice(0, 3).map(x => `<div class="by" style="color:var(--warn)">&#9888; ${esc(x)}</div>`).join('')}
+    ${b.running ? '<div class="actions" style="padding:8px 0 0"><button class="btn ghost small" data-bc="bulkstop" type="button">Stop</button></div>' : ''}</div>`;
+}
+let BC_POLL = 0;
+async function bcBulkPoll(){                                   // while a bulk job runs: refresh the progress every 3 seconds, then reload the lists
+  clearTimeout(BC_POLL);
+  try{
+    const d = await api('/api/admin/bcast'); if (A.tab !== 'bcast' || !$('#bc_bulk')) return;
+    const was = !!(BC.d && BC.d.bulk && BC.d.bulk.running); BC.d.bulk = d.bulk; bcPaintBulk(); bcPaintTools();
+    if (d.bulk && d.bulk.running) BC_POLL = setTimeout(bcBulkPoll, 3000); else if (was) loadAdmin();
+  }catch(e){ BC_POLL = setTimeout(bcBulkPoll, 6000); }
+}
 function bcPaintStories(){
   const box = $('#bc_stories'); if (!box || !BC.d) return;
-  const q = BC.q.trim().toLowerCase(), list = BC.d.stories.filter(s => !q || s.title.toLowerCase().includes(q) || String(s.id).toLowerCase().includes(q)).slice(0, 60);
-  box.innerHTML = list.map(s => `<div class="mrow"><b>${esc(s.title)}</b> <span class="by">${esc(s.status)}${s.published ? '' : ' | hidden'}</span>
+  const all = bcFiltered(), list = all.slice(0, 150);
+  bcPaintTools(); bcPaintBulk();
+  box.innerHTML = list.map(s => `<div class="mrow" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-bcchk="${esc(s.id)}" ${BC.sel.has(s.id) ? 'checked' : ''} aria-label="Select ${esc(s.title)}" style="width:22px;height:22px;margin-top:2px;flex:none">
+    <div style="min-width:0;flex:1"><b>${esc(s.title)}</b> <span class="by">${esc(s.status)}${s.published ? '' : ' | hidden'}</span>
+    <div class="by">${s.cover ? '&#128444; Cover' : 'No cover'} | ${esc(bcEps(s))}</div>${genreLine(s)}
     <div class="by">${s.posted ? `<span class="tag live">Posted in ${s.posted} channel${s.posted > 1 ? 's' : ''}</span> ${bcWhen(s.last)}` : 'Not posted yet'}</div>
-    <div class="actions" style="padding:8px 0 0">${s.posted ? `<button class="btn small" data-bcpost="${esc(s.id)}|update" type="button">Update card</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|post" type="button">Post to new channels</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|repost" type="button">Post again</button><button class="btn danger small" data-bcpost="${esc(s.id)}|delete" type="button">Delete cards</button>` : `<button class="btn small" data-bcpost="${esc(s.id)}|post" type="button">Post card now</button>`}</div></div>`).join('') || '<div class="empty">No story found.</div>';
+    <div class="actions" style="padding:8px 0 0">${s.posted ? `<button class="btn small" data-bcpost="${esc(s.id)}|update" type="button">Update card</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|post" type="button">Post to new channels</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|repost" type="button">Post again</button><button class="btn danger small" data-bcpost="${esc(s.id)}|delete" type="button">Delete cards</button>` : `<button class="btn small" data-bcpost="${esc(s.id)}|post" type="button">Post card now</button>`}</div></div></div>`).join('') + (all.length > list.length ? `<div class="by" style="margin:8px 16px">Showing ${list.length} of ${all.length}. Select all and the Post all / Delete all buttons work on all ${all.length}; narrow the list with the search or the filters to see the rest.</div>` : '') || '<div class="empty">No story found.</div>';
 }
 function bcPaintPreview(){
   const p = $('#bc_prev'); if (!p) return;
@@ -4275,8 +4370,10 @@ async function bcastAdmin(body, sig, tab){
       <label class="field" style="align-self:end"><span><input type="checkbox" id="bc_app"> Show in app bell</span></label></div>
     <div class="actions" style="padding:8px 0 0"><button class="btn ghost small" data-bc="test" type="button">Send test to me</button><button class="btn small" data-bc="send" type="button">Send broadcast</button></div></div></div>
   <div class="apane" data-pane="cards"><div class="box"><b>&#128221; Story cards for the channels</b>
-    <p class="note" style="margin:6px 0 8px">Automatic posting of new stories is <b>${st.auto ? 'ON' : 'OFF'}</b> (change it under Channels). ${d.channels.filter(c => c.enabled).length} channel(s) are on. A card is posted about 45 seconds after a new story is saved. Bulk imports are not posted automatically.</p>
-    <label class="field"><span>Search story</span><input id="bc_q" type="search" placeholder="Story name"></label></div><div id="bc_stories"></div></div>
+    <p class="note" style="margin:6px 0 8px">Automatic posting of new stories is <b>${st.auto ? 'ON' : 'OFF'}</b> (change it under Channels). ${d.channels.filter(c => c.enabled).length} channel(s) are on. A card is prepared about 45 seconds after a new story is saved${st.ask ? ' and <b>the bot asks you first</b> in Telegram (Post now / Don\'t post)' : ''}. Bulk imports are not posted automatically. Cards for: <b>${({any: 'all stories', with: 'only stories with a cover', without: 'only stories without a cover'})[st.cover] || 'all stories'}</b> (change it under Channels).</p>
+    <label class="field"><span>Search story</span><input id="bc_q" type="search" placeholder="Story name or ID"></label>
+    <div id="fl_cards"></div></div>
+    <div class="box" id="bc_tools"></div><div id="bc_bulk"></div><div id="bc_stories"></div></div>
   <div class="apane" data-pane="history"><div class="actions" style="margin:0 16px 8px"><button class="btn ghost small" data-bc="refresh" type="button">&#8635; Refresh</button></div>
     ${d.history.map(h => { const live = h.status === 'done' || h.status === 'interrupted';
       return `<div class="mrow"><b>#${h.id}</b> <span class="tag ${h.status === 'done' ? 'live' : ''}">${esc(BC_ST[h.status] || h.status)}</span>
@@ -4293,11 +4390,14 @@ async function bcastAdmin(body, sig, tab){
       <div class="actions" style="padding:8px 0 0"><button class="btn small" data-bcchan="${esc(c.chat_id)}|${c.enabled ? 'off' : 'on'}" type="button">${c.enabled ? 'Pause' : 'Turn on'}</button><button class="btn danger small" data-bcchan="${esc(c.chat_id)}|remove" type="button">Remove</button></div></div>`).join('') || '<div class="empty">No channel yet.</div>'}
     <div class="box"><b>Card settings</b>
       <label class="field"><span><input type="checkbox" id="bc_auto" ${st.auto ? 'checked' : ''}> Post the card automatically when a new story is added</span></label>
+      <label class="field"><span><input type="checkbox" id="bc_ask" ${st.ask ? 'checked' : ''}> Ask me in the bot before every automatic post (Post now / Don't post)</span></label>
+      <label class="field"><span>Send cards for</span><select id="bc_covset"><option value="any"${st.cover === 'any' ? ' selected' : ''}>All stories</option><option value="with"${st.cover === 'with' ? ' selected' : ''}>Only stories that have a cover</option><option value="without"${st.cover === 'without' ? ' selected' : ''}>Only stories without a cover</option></select></label>
       <label class="field"><span>Chat Group button link</span><input id="bc_curl" type="url" value="${esc(st.chat_url)}"></label>
       <label class="field"><span>AJ FM Stories Bot button link</span><input id="bc_burl" type="url" value="${esc(st.bot_url)}"></label>
       <div class="actions" style="padding:8px 0 0"><button class="btn small" data-bc="savesettings" type="button">Save settings</button></div></div></div>`;
-  $('#bc_aud').value = BC.aud; $('#bc_style').value = BC.style; $('#bc_text').value = BC.text; $('#bc_bt').value = BC.bt; $('#bc_bu').value = BC.bu; $('#bc_ttl').value = BC.ttl; $('#bc_app').checked = BC.app; $('#bc_q').value = BC.q;
+  $('#bc_aud').value = BC.aud; $('#bc_style').value = BC.style; $('#bc_text').value = BC.text; $('#bc_bt').value = BC.bt; $('#bc_bu').value = BC.bu; $('#bc_ttl').value = BC.ttl; $('#bc_app').checked = BC.app; $('#bc_q').value = BC.q; flPaint('cards');
   bcImgNote(); bcPaintPreview(); bcPaintStories();
+  if (d.bulk && d.bulk.running) bcBulkPoll();
 }
 function bcImgNote(){ const n = $('#bc_imgnote'); if (n) n.innerHTML = BC.img ? `Photo ready (${BC.imgKb} KB) <button class="btn ghost small" data-bc="rmimg" type="button">Remove photo</button>` : ''; }
 function bcPickImage(inp){
@@ -4315,7 +4415,11 @@ function bcInput(e){
   else if (t.id === 'bc_q'){ BC.q = t.value; bcPaintStories(); }
 }
 document.addEventListener('input', bcInput);
-document.addEventListener('change', e => { if (e.target && e.target.id === 'bc_img') bcPickImage(e.target); else bcInput(e); });
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t && t.dataset && t.dataset.bcchk){ if (t.checked) BC.sel.add(t.dataset.bcchk); else BC.sel.delete(t.dataset.bcchk); bcPaintTools(); return; }       // the tick box of a story card
+  if (t && t.id === 'bc_img') bcPickImage(t); else bcInput(e);
+});
 function bcClick(c){
   let m;
   const run = (key, fn) => { once(key, async () => { try{ await fn(); }catch(e){ toast(adminErr(e), 6000); } }); return true; };
@@ -4329,6 +4433,7 @@ function bcClick(c){
   if ((m = c('[data-bc]'))){
     const k = m.dataset.bc;
     if (k === 'refresh'){ loadAdmin(); return true; }
+    if (k === 'bulkstop') return run('bcstop', async () => { await call({action: 'bulk_cancel'}); bcBulkPoll(); });
     if (k === 'rmimg'){ BC.img = ''; BC.imgKb = 0; const f = $('#bc_img'); if (f) f.value = ''; bcImgNote(); return true; }
     if (k === 'send' || k === 'test'){
       const test = k === 'test', aud = test ? 'test' : BC.aud, n = test ? 1 : ((BC.d || {}).audience || {})[aud];
@@ -4340,7 +4445,19 @@ function bcClick(c){
       });
     }
     if (k === 'addchan') return run('bcc', async () => { const v = $('#bc_chat').value.trim(); if (!v) return toast('Type the channel first', 3000); const r = await call({action: 'channel_add', chat: v}); if (r.ok) loadAdmin(); });
-    if (k === 'savesettings') return run('bcset', async () => { const r = await call({action: 'settings', auto: $('#bc_auto').checked, chat_url: $('#bc_curl').value.trim(), bot_url: $('#bc_burl').value.trim()}); if (r.ok) loadAdmin(); });
+    if (k === 'savesettings') return run('bcset', async () => { const r = await call({action: 'settings', auto: $('#bc_auto').checked, ask: $('#bc_ask').checked, cover: $('#bc_covset').value, chat_url: $('#bc_curl').value.trim(), bot_url: $('#bc_burl').value.trim()}); if (r.ok) loadAdmin(); });
+  }
+  if ((m = c('[data-bcsel]'))){                                  // Select all / Deselect all (the stories that match the search and the filters)
+    const all = bcFiltered();
+    if (m.dataset.bcsel === 'all') all.forEach(s => BC.sel.add(s.id)); else all.forEach(s => BC.sel.delete(s.id));
+    bcPaintStories(); return true;
+  }
+  if ((m = c('[data-bcbulk]'))){                                 // Post / Delete the selected cards, or all the cards of the list
+    const [mode, scope] = m.dataset.bcbulk.split('|'), all = bcFiltered(), ids = (scope === 'sel' ? all.filter(s => BC.sel.has(s.id)) : all).map(s => s.id), n = ids.length;
+    if (!n){ toast('No story to work on', 3000); return true; }
+    const who = `${n} stor${n === 1 ? 'y' : 'ies'}${FL.cards.cover === 'with' ? ' (only those with a cover)' : FL.cards.cover === 'without' ? ' (only those without a cover)' : ''}${flActive(FL.cards) ? ' that match the filters' : ''}`;
+    if (!confirm(mode === 'delete' ? `Delete the posted cards of ${who} from all channels?\n\nStories without a posted card are skipped. Telegram may refuse very old messages.` : `Post the cards of ${who} to every channel that is on?\n\nHidden stories and stories that already have a card are skipped. This takes about 3 seconds per story.`)) return true;
+    return run('bcbulk', async () => { const r = await call({action: 'bulk', mode, ids, cover: FL.cards.cover}); if (r.ok){ BC.d.bulk = {running: true, mode, total: n, done: 0, ok: 0, skipped: 0, failed: 0, current: '', started: 1, errors: []}; bcPaintBulk(); bcPaintTools(); bcBulkPoll(); } });
   }
   if ((m = c('[data-bcpost]'))){
     const [sid, mode] = m.dataset.bcpost.split('|');
@@ -4373,8 +4490,9 @@ async function loadAdmin(){
       A.list = d.stories; A.cols = cd.collections || []; A.colsLoaded = true;
       body.innerHTML = `<div class="ctl"><input id="asq" type="search" placeholder="Search stories" value="${esc(A.sq)}" aria-label="Search stories"><select id="apub" aria-label="Visibility"><option value="">All</option><option value="1">Published</option><option value="0">Hidden</option></select></div>
         <div class="ctl"><select id="asort" aria-label="Sort stories"><option value="az">A &rarr; Z</option><option value="za">Z &rarr; A</option><option value="eplow">Episodes 1 &rarr; &infin;</option><option value="ephigh">Episodes &infin; &rarr; 1</option><option value="newest">Newest first</option></select></div>
+        <div id="fl_stories" style="margin:0 16px"></div>
         <div class="actions" style="margin-bottom:12px"><button class="btn" id="newStory">Add a story</button></div><div id="astories"></div>`;
-      $('#apub').value = A.pub; $('#asort').value = A.sort; paintAdminStories();
+      $('#apub').value = A.pub; $('#asort').value = A.sort; flPaint('stories'); paintAdminStories();
     } else if (tab === 'orders'){
       const qs = new URLSearchParams({limit: 40}); if (A.ostatus) qs.set('status', A.ostatus); if (A.oq) qs.set('q', A.oq);
       const d = await api('/api/admin/orders?' + qs, {signal: sig}); if (A.tab !== tab) return;
