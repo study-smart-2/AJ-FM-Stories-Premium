@@ -3125,7 +3125,7 @@ function renderStory(){
       <div class="sh-top"><button class="fab" id="storyBack" aria-label="Back">&#8592;</button><div><button class="fab" id="storyCopy" aria-label="Copy story link">&#128279;</button><button class="fab" id="storyShare" aria-label="Share story">&#10150;</button><button class="fab" id="storyWish" aria-pressed="${!!wishOn}" aria-label="Wishlist">${wishOn ? '&#9829;' : '&#9825;'}</button></div></div>
       ${heroBanners(s)}<h2 class="title">${esc(s.title)}</h2>${(s.aliases || []).length ? `<div class="by">Also known as: ${s.aliases.map(esc).join(' &middot; ')}</div>` : ''}<div class="by">${tr('sby')} ${esc(s.author || "AJ's FM")}</div>
       <div class="tags">${mainGenres(s).map(g => `<button class="tag gold" type="button" data-subtag="1" data-main="${esc(g)}">${esc(g)}</button>`).join('')}${subGenres(s).length ? `<span class="tag" style="background:none;border:0;opacity:.6;padding-left:4px">${tr('ssub')}</span>` + subGenres(s).map(g => `<button class="tag" type="button" style="opacity:.8" data-subtag="1" data-main="${esc(mainGenres(s)[0] || '')}" data-sub="${esc(g)}">${esc(g)}</button>`).join('') : ''}${s.language ? `<span class="tag">${esc(s.language)}</span>` : ''}${s.voice ? `<span class="tag">${esc(s.voice)} voice</span>` : ''}
-      <span class="tag${s.status === 'Ongoing' ? ' live' : ' gold'}">${esc(s.status || 'Ongoing')}</span>${ac === 'free' || a.full || a.admin || !(s.options || []).length ? '' : `<span class="tag gold">${esc(range)}</span>`}${s.published === false ? '<span class="tag warn">Hidden from store</span>' : ''}</div></div>
+      <span class="tag${s.status === 'Ongoing' ? ' live' : ' gold'}">${esc(s.status || 'Ongoing')}</span>${ac === 'free' || a.full || a.admin || !(s.options || []).length ? '' : `<span class="tag gold">${esc(range)}</span>`}${s.published === false ? '<span class="tag warn">Unpublished</span>' : ''}</div></div>
     ${s.preview ? `<div class="desc clamp" id="desc" data-tx="${esc(s.preview)}">${esc(tx(s.preview))}</div><div class="pad"><button class="link" id="more">${tr('smore')}</button></div>` : ''}
     <div class="stats"><div class="stat"><small>${tr('splat')}</small><b>${esc(s.platform || '-')}</b></div><div class="stat"><small>${tr('seps')}</small><b>${esc(s.episodes_text || (s.ep_first && s.ep_last ? s.ep_first + '-' + s.ep_last : V.totalAll || 0))}</b></div>
       <div class="stat"><small>${tr('shrs')}</small><b>${s.seconds ? Math.round(s.seconds / 3600) || '<1' : 0}</b></div></div>
@@ -3193,7 +3193,7 @@ async function playFirst(from, demo){
 }
 
 /* ---------- admin ---------- */
-const A = {tab:'stories', sq:'', pub:'', sort:'az', oq:'', ostatus:'', list:[], sub:'all', cols:[], view:'home', csub:'coupons', cbsub:'rules', bsub:'send', colsLoaded:false};
+const A = {sel: new Set(), selMode: false, tab:'stories', sq:'', pub:'', sort:'az', oq:'', ostatus:'', list:[], sub:'all', cols:[], view:'home', csub:'coupons', cbsub:'rules', bsub:'send', colsLoaded:false};
 const M = {sid:null, title:'', topic:'', tname:'', scope:'', page:1, q:'', eps:[], total:0, state:'idle', edit:null, fileName:''};
 const E = {id:null, cover:'', photo:''};
 const INFO = {};                                       // remembers cards so a tap can start playback without another request
@@ -3225,8 +3225,14 @@ const ATABS = [
   {k:'reset', ic:'⚠️', t:'Reset data', d:'Danger zone. Handle with care', danger:true}
 ];
 const atab = k => ATABS.find(x => x.k === k) || ATABS[0];
+function adminStatusTabs(){                                        // one tab for every status that has stories with at least one episode: Ongoing and Completed first, then the others A to Z
+  const seen = new Map();
+  (A.list || []).forEach(s => { if (s.episodes > 0 && !inCollection(s)){ const k = stNorm(s); if (!seen.has(k)) seen.set(k, String(s.status || 'Ongoing').trim()); } });
+  const rank = k => k === 'ongoing' ? 0 : k === 'completed' ? 1 : 2;
+  return [...seen.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).map(([k, v]) => ['st:' + k, v.charAt(0).toUpperCase() + v.slice(1)]);
+}
 function adminSubs(k){                                           // [key, label, count?] for the sub tabs row and the menu
-  if (k === 'stories') return [['all', 'All'], ['ongoing', 'Ongoing'], ['completed', 'Completed'], ['other', 'Soon'], ...(A.cols || []).map(c => ['c:' + c.id, (c.emoji ? c.emoji + ' ' : '') + c.name])].map(([key, t]) => [key, t, A.list.length ? A.list.filter(s => inSub(s, key)).length : null]);
+  if (k === 'stories') return [['all', 'All'], ...adminStatusTabs(), ['soon', 'Soon'], ['unpub', 'Unpublished'], ...(A.cols || []).map(c => ['c:' + c.id, (c.emoji ? c.emoji + ' ' : '') + c.name])].map(([key, t]) => [key, t, A.list.length ? A.list.filter(s => inSub(s, key)).length : null]);
   if (k === 'orders') return [['', 'All'], ...['pending', 'approved', 'rejected', 'revoked', 'refunded', 'cancelled'].map(s => [s, STATUS[s][0]])];
   if (k === 'coupons') return [['coupons', 'Coupons'], ['banners', 'Offer banners']];
   if (k === 'combos') return [['rules', 'Combination rules'], ['daily', 'Daily combos']];
@@ -3705,12 +3711,13 @@ const storyBtns = s => `<button class="btn ghost small" data-aedit="${esc(s.id)}
   <button class="btn ghost small" data-apub="${esc(s.id)}" data-to="${s.published ? 0 : 1}">${s.published ? 'Unpublish' : 'Publish'}</button>${String(s.status || '').toLowerCase() === 'ongoing' ? `<button class="btn ok small" data-acomplete="${esc(s.id)}" data-title="${esc(s.title)}">&#10003; Mark as complete</button>` : ''}<button class="btn danger small" data-adel="${esc(s.id)}" data-title="${esc(s.title)}">Delete</button>`;
 const stNorm = s => String(s.status || 'Ongoing').trim().toLowerCase();
 const inCollection = s => (A.cols || []).some(c => (c.story_ids || []).map(String).includes(String(s.id)));
-const inSub = (s, k) => k === 'all' ? true : k === 'ongoing' ? !inCollection(s) && stNorm(s) === 'ongoing' : k === 'completed' ? !inCollection(s) && stNorm(s) === 'completed' : k === 'other' ? !inCollection(s) && !['ongoing', 'completed'].includes(stNorm(s)) : ((A.cols.find(c => 'c:' + c.id === k) || {story_ids: []}).story_ids.map(String).includes(String(s.id)));      // a story inside a collection is not shown in the status tabs
+const noEps = s => !(s.episodes > 0);                                   // not one episode added yet = Soon
+const inSub = (s, k) => k === 'all' ? true : k === 'soon' ? noEps(s) : k === 'unpub' ? !s.published : k.startsWith('st:') ? !noEps(s) && !inCollection(s) && stNorm(s) === k.slice(3) : ((A.cols.find(c => 'c:' + c.id === k) || {story_ids: []}).story_ids.map(String).includes(String(s.id)));      // a story inside a collection is not shown in the status tabs
 /* Multi-filter panel shared by the Stories tab (FL.stories) and Broadcast > Story cards (FL.cards): genres (tap several, match Any / All), status, language, voice, cover and (cards) posted - all at the same time. */
 const flNew = () => ({genres: new Set(), mode: 'any', status: '', lang: '', voice: '', cover: 'any', posted: '', open: false});
 const FL = {stories: flNew(), cards: flNew()};
 const flCover = s => typeof s.cover === 'boolean' ? s.cover : isImg(s.cover);
-const flStatus = s => { const x = String(s.status || 'Ongoing').trim().toLowerCase(); return x === 'ongoing' || x === 'completed' ? x : 'other'; };
+const flStatus = s => { if (!(s.episodes > 0)) return 'soon'; const x = String(s.status || 'Ongoing').trim().toLowerCase(); return x === 'ongoing' || x === 'completed' ? x : 'other'; };
 const flActive = f => f.genres.size + (f.status ? 1 : 0) + (f.lang ? 1 : 0) + (f.voice ? 1 : 0) + (f.cover !== 'any' ? 1 : 0) + (f.posted ? 1 : 0);
 const genreOk = (s, f) => !f || (f === 'none' ? !mainGenres(s).length && !subGenres(s).length : f.startsWith('m:') ? mainGenres(s).includes(f.slice(2)) : subGenres(s).includes(f.slice(2)));
 function flMatch(s, f){
@@ -3746,7 +3753,7 @@ function flPaint(key){
       <small class="note">Tap one or more genres.</small>
       <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:170px;overflow:auto;margin:6px 0 10px">${srt(m).map(([g, c]) => chip('m:' + g, g, c)).join('')}${none ? chip('none', 'No genre', none) : ''}</div>
       ${sb.size ? `<small class="note">Sub genres</small><div style="display:flex;flex-wrap:wrap;gap:6px;max-height:130px;overflow:auto;margin:6px 0 10px">${srt(sb).map(([g, c]) => chip('s:' + g, g, c)).join('')}</div>` : ''}
-      <div class="two" style="margin:0">${sel('status', 'Status', [['', 'All'], ['ongoing', 'Ongoing'], ['completed', 'Completed'], ['other', 'Soon / other']], f.status)}${sel('cover', 'Cover', [['any', 'All'], ['with', 'With a cover'], ['without', 'Without a cover']], f.cover)}</div>
+      <div class="two" style="margin:0">${sel('status', 'Status', [['', 'All'], ['ongoing', 'Ongoing'], ['completed', 'Completed'], ['soon', 'Soon (no episodes)'], ['other', 'Other status']], f.status)}${sel('cover', 'Cover', [['any', 'All'], ['with', 'With a cover'], ['without', 'Without a cover']], f.cover)}</div>
       <div class="two" style="margin:0">${lg.size ? sel('lang', 'Language', named(lg), f.lang) : ''}${vo.size ? sel('voice', 'Voice', named(vo), f.voice) : ''}${key === 'cards' ? sel('posted', 'Card', [['', 'All'], ['yes', 'Already posted'], ['no', 'Not posted yet']], f.posted) : ''}</div></div>` : ''}`;
 }
 const flRefresh = key => { flPaint(key); if (key === 'stories') paintAdminStories(); else bcPaintStories(); };
@@ -3762,22 +3769,25 @@ document.addEventListener('change', e => {                        // the selects
 });
 const epSpanText = (a, b, n) => a != null && b != null ? (a === b ? `Episode ${a}` : `Episodes ${a} to ${b}`) : (n ? `${n} eps` : 'No episodes yet');      // "Episodes A to B"
 const adminEps = s => epSpanText((s.adm || {}).ep_from, (s.adm || {}).ep_to, s.episodes);
-const genreLine = s => { const mg = mainGenres(s), sg = subGenres(s); return mg.length || sg.length ? `<div class="by" style="margin-top:4px">&#129513; <b>${esc(mg.join(', ') || '-')}</b>${sg.length ? ' | ' + esc(sg.join(', ')) : ''}</div>` : ''; };
+const genreLine = s => { const mg = mainGenres(s); return mg.length ? `<div class="by" style="margin-top:4px">&#129513; <b>${esc(mg.join(', '))}</b></div>` : ''; };      // main genre only (sub genres stay on the story page)
+const genreTag = s => { const mg = mainGenres(s); return mg.length ? ` <span class="tag live" title="Main genre"><b>${esc(mg.join(', '))}</b></span>` : ''; };      // main genre only, beside the status tag
+const epBox = x => `<span class="tag" style="display:inline-block;margin:0 6px 4px 0;border-radius:8px">${x}</span>`;
+const topicEps = t => { const e = t.ep_from != null ? (t.ep_from === t.ep_to ? `Episode ${t.ep_from}` : `Episodes ${t.ep_from} to ${t.ep_to}`) : (t.eps ? `${t.eps} eps` : 'No episodes yet'); return epBox(esc(e)) + (t.gaps ? `<span class="tag warn" style="display:inline-block;margin:0 0 4px;border-radius:8px;white-space:normal">&#9888; Missing: ${esc(t.gaps)}</span>` : ''); };   // gaps lie only between the topic's first and last episode
 const adminList = () => A.list.filter(s => inSub(s, A.sub) && flMatch(s, FL.stories)).sort(SORTS[A.sort] || SORTS.az);
 function paintAdminStories(){
   const box = $('#astories'); if (!box) return;
   if (!adminSubs('stories').some(x => x[0] === A.sub)) A.sub = 'all';
   paintSubRow(); bannerLine();
   const list = adminList();
-  box.innerHTML = list.map(s => { const tp = (s.adm || {}).topics || [], gl = gapLine(s);
-    return `<div class="mrow scard" data-sopen="${esc(s.id)}" role="button" tabindex="0" aria-label="Open details of ${esc(s.title)}" style="cursor:pointer">
+  box.innerHTML = list.map(s => { const tp = (s.adm || {}).topics || [];
+    const on = A.selMode && A.sel.has(String(s.id));
+    return `<div class="mrow scard" data-sopen="${esc(s.id)}" role="button" tabindex="0" aria-label="Open details of ${esc(s.title)}" style="cursor:pointer;position:relative${on ? ';outline:2px solid var(--gold)' : ''}">${A.selMode ? `<span aria-hidden="true" style="position:absolute;top:10px;right:10px;width:24px;height:24px;border-radius:50%;border:2px solid var(--gold);display:grid;place-items:center;font-size:14px;font-weight:800;background:${on ? 'var(--gold)' : 'transparent'};color:#111">${on ? '&#10003;' : ''}</span>` : ''}
       <div style="display:flex;gap:12px;align-items:flex-start">${isImg(s.cover) ? `<img src="${esc(s.cover)}" alt="" loading="lazy" style="width:76px;height:76px;object-fit:cover;border-radius:12px;flex:none;background:var(--panel)">` : `<div style="width:76px;height:76px;border-radius:12px;flex:none;background:var(--panel);display:flex;align-items:center;justify-content:center;font-size:26px">${esc(s.cover || '?')}</div>`}
         <div style="min-width:0;flex:1"><h4 style="margin:0 0 4px">${esc(s.title)}</h4>
-          <div><span class="tag idchip" data-cpid="${esc(s.id)}" title="Tap to copy the story ID">ID ${esc(s.id)}</span> ${s.published ? '<span class="tag live">Published</span>' : '<span class="tag warn">Hidden</span>'}${s.featured ? ' <span class="tag gold">Featured</span>' : ''} <span class="tag">${esc(s.status || 'Ongoing')}</span> <span class="tag">${esc(adminEps(s))}</span></div>
-          ${genreLine(s)}
-          ${gl ? `<div class="by" style="color:var(--warn);margin-top:4px">&#9888; Missing episodes: ${esc(gl)}</div>` : ''}</div></div>
-      <div style="margin:10px 0 0">${tp.map(t => `<div class="by" style="margin:6px 0 0">${t.name ? `<b>${esc(t.name)}</b><br>` : ''}${secLine(t.s)}</div>`).join('')}</div>
-      <div class="actions" style="padding:10px 0 0">${storyBtns(s)}</div></div>`; }).join('') || '<div class="empty">No stories in this tab.</div>'; axIn(box);
+          <div><span class="tag idchip" data-cpid="${esc(s.id)}" title="Tap to copy the story ID">ID ${esc(s.id)}</span> ${s.published ? '<span class="tag live">Published</span>' : '<span class="tag warn">Unpublished</span>'}${s.featured ? ' <span class="tag gold">Featured</span>' : ''} <span class="tag">${esc(s.status || 'Ongoing')}</span>${genreTag(s)}</div></div></div>
+      <div style="margin:10px 0 0">${tp.map(t => `<div class="by" style="margin:6px 0 0">${t.name ? `<b>${esc(t.name)}</b><div style="margin:4px 0">${topicEps(t)}</div>` : `<div style="margin:0 0 4px">${topicEps(t)}</div>`}${secLine(t.s)}</div>`).join('')}</div>
+      ${A.selMode ? '' : `<div class="actions" style="padding:10px 0 0">${storyBtns(s)}</div>`}</div>`; }).join('') || '<div class="empty">No stories in this tab.</div>'; axIn(box);
+  box.insertAdjacentHTML('afterbegin', selBar());
 }
 async function adminComplete(id, title){
   if (!confirm(`Mark "${title}" as Completed? It stops from the daily update reports and shows in the Completed row.`)) return;
@@ -3805,7 +3815,7 @@ async function openStoryDetails(id, dir){                    // tap on a story c
   const rich = t => esc(String(t || '').replace(/\r/g, '').trim()).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');     // notes keep their line breaks; **bold** shows as bold instead of stars
   const epsTxt = f.episodes_text ? String(f.episodes_text).replace(/\u221e/g, 'ongoing') : '';
   body.innerHTML = `${isImg(f.cover) ? `<img class="sdcover" src="${esc(f.cover)}" alt="">` : ''}
-    <div style="margin-bottom:12px">${f.published ? '<span class="tag live">Published</span>' : '<span class="tag warn">Hidden</span>'}${f.featured ? ' <span class="tag gold">Featured</span>' : ''} <span class="tag">${esc(f.status || 'Ongoing')}</span> <span class="tag">${f.episodes} eps</span></div>
+    <div style="margin-bottom:12px">${f.published ? '<span class="tag live">Published</span>' : '<span class="tag warn">Unpublished</span>'}${f.featured ? ' <span class="tag gold">Featured</span>' : ''} <span class="tag">${esc(f.status || 'Ongoing')}</span> <span class="tag">${f.episodes} eps</span></div>
     <div class="box"><b>Details</b>${kv('ID', f.id)}${kv('Author', f.author)}${kv('Main genre', f.genre)}${kv('Sub genres', f.sub_genre)}${kv('Language', f.language)}${kv('Voice', f.voice)}${kv('Episodes', epsTxt)}${kv('Also known as', (f.aliases || []).join(', '))}${kv('Listeners', f.listeners)}${f.update_next ? kv('Next update report', new Date(f.update_next * 1000).toLocaleString()) : ''}</div>
     ${f.preview ? `<div class="box"><b>Story summary</b><p class="sdtext">${rich(f.preview)}</p></div>` : ''}
     ${f.notes ? `<div class="box"><b>Notes</b><p class="sdtext">${rich(f.notes)}</p></div>` : ''}
@@ -4488,10 +4498,10 @@ async function loadAdmin(){
       const qs = new URLSearchParams({q: A.sq}); if (A.pub) qs.set('published', A.pub);
       const [d, cd] = await Promise.all([api('/api/admin/stories?' + qs, {signal: sig}), api('/api/admin/collections', {signal: sig}).catch(() => ({collections: []}))]); if (A.tab !== tab) return;
       A.list = d.stories; A.cols = cd.collections || []; A.colsLoaded = true;
-      body.innerHTML = `<div class="ctl"><input id="asq" type="search" placeholder="Search stories" value="${esc(A.sq)}" aria-label="Search stories"><select id="apub" aria-label="Visibility"><option value="">All</option><option value="1">Published</option><option value="0">Hidden</option></select></div>
+      body.innerHTML = `<div class="ctl"><input id="asq" type="search" placeholder="Search stories" value="${esc(A.sq)}" aria-label="Search stories"><select id="apub" aria-label="Visibility"><option value="">All</option><option value="1">Published</option><option value="0">Unpublished</option></select></div>
         <div class="ctl"><select id="asort" aria-label="Sort stories"><option value="az">A &rarr; Z</option><option value="za">Z &rarr; A</option><option value="eplow">Episodes 1 &rarr; &infin;</option><option value="ephigh">Episodes &infin; &rarr; 1</option><option value="newest">Newest first</option></select></div>
         <div id="fl_stories" style="margin:0 16px"></div>
-        <div class="actions" style="margin-bottom:12px"><button class="btn" id="newStory">Add a story</button></div><div id="astories"></div>`;
+        <div class="actions" style="margin-bottom:12px"><button class="btn" id="newStory">Add a story</button><button class="btn ghost" id="selToggle">${A.selMode ? 'Cancel select' : 'Select'}</button></div><div id="astories"></div>`;
       $('#apub').value = A.pub; $('#asort').value = A.sort; flPaint('stories'); paintAdminStories();
     } else if (tab === 'orders'){
       const qs = new URLSearchParams({limit: 40}); if (A.ostatus) qs.set('status', A.ostatus); if (A.oq) qs.set('q', A.oq);
@@ -4583,6 +4593,39 @@ async function orderAction(oid, action){
     catch(e){ toast(adminErr(e)); }
     loadAdmin();
   });
+}
+const selIds = () => adminList().map(s => String(s.id)).filter(id => A.sel.has(id));      // only what is visible in this tab counts
+function selBar(){
+  if (!A.selMode) return '';
+  const n = selIds().length, b = (a, t, cls) => `<button class="btn small ${cls || 'ghost'}" data-bulk="${a}" type="button">${t}</button>`;
+  return `<div id="selbar" style="position:sticky;top:0;z-index:6;background:var(--surf);border:1px solid var(--gold);border-radius:14px;padding:10px;margin:0 0 10px"><div class="by" style="margin:0 0 8px"><b>${n} selected</b></div><div class="actions" style="padding:0;flex-wrap:wrap;gap:6px">${b('all', n === adminList().length && n ? 'Clear all' : 'Select all')}${b('publish', 'Publish')}${b('unpublish', 'Unpublish')}${b('complete', '&#10003; Complete', 'ok')}${b('delete', 'Delete', 'danger')}</div></div>`;
+}
+function selToggle(on){ A.selMode = on; if (!on) A.sel.clear(); const b = $('#selToggle'); if (b) b.textContent = on ? 'Cancel select' : 'Select'; paintAdminStories(); }
+function selFlip(id){ id = String(id); A.sel.has(id) ? A.sel.delete(id) : A.sel.add(id); paintAdminStories(); }
+async function bulkRun(kind){
+  const vis = adminList();
+  if (kind === 'all'){ const ids = vis.map(s => String(s.id)); const full = ids.length && ids.every(id => A.sel.has(id)); ids.forEach(id => full ? A.sel.delete(id) : A.sel.add(id)); return paintAdminStories(); }
+  let pick = vis.filter(s => A.sel.has(String(s.id)));
+  if (!pick.length) return toast('Select stories first');
+  if (kind === 'publish') pick = pick.filter(s => !s.published);
+  if (kind === 'unpublish') pick = pick.filter(s => s.published);
+  if (kind === 'complete') pick = pick.filter(s => stNorm(s) === 'ongoing');
+  if (!pick.length) return toast('Nothing to change in this selection');
+  const word = {publish: 'Publish', unpublish: 'Unpublish', complete: 'Mark as Completed', delete: 'Remove from the store'}[kind];
+  if (!confirm(`${word}: ${pick.length} stor${pick.length === 1 ? 'y' : 'ies'}?` + (kind === 'delete' ? '\n\nBuyers keep their purchase records. Episodes stay in the database.' : ''))) return;
+  await once('bulk', async () => {
+    let ok = 0, bad = 0;
+    for (const s of pick){
+      try{
+        if (kind === 'delete') await api('/api/admin/delete', {method: 'POST', retry: false, body: JSON.stringify({id: s.id})});
+        else if (kind === 'complete') await api('/api/admin/story/complete', {method: 'POST', retry: false, body: JSON.stringify({id: s.id})});
+        else await api('/api/admin/publish', {method: 'POST', retry: false, body: JSON.stringify({id: s.id, published: kind === 'publish'})});
+        ok++;
+      }catch(e){ bad++; }
+    }
+    toast(`${ok} done` + (bad ? `, ${bad} failed` : ''));
+  });
+  A.sel.clear(); A.selMode = false; loadAdmin(); loadHome();
 }
 async function adminPublish(id, to){ await once('pub' + id, async () => { try{ await api('/api/admin/publish', {method:'POST', retry:false, body: JSON.stringify({id, published: !!to})}); toast(to ? 'Story published' : 'Story hidden from the store'); }catch(e){ toast(adminErr(e)); } loadAdmin(); loadHome(); }); }
 async function adminDelete(id, title){
@@ -5398,6 +5441,9 @@ document.addEventListener('click', async e => {
   if (c('#sdPrev')) return sdGo(-1);
   if (c('#sdNext')) return sdGo(1);
   if ((m = c('[data-cpid]'))){ try{ navigator.clipboard.writeText(m.dataset.cpid).then(() => toast('Story ID copied: ' + m.dataset.cpid), () => toast('ID: ' + m.dataset.cpid)); }catch(e){ toast('ID: ' + m.dataset.cpid); } return true; }
+  if ((m = c('[data-bulk]'))) return bulkRun(m.dataset.bulk);
+  if (c('#selToggle')) return selToggle(!A.selMode);
+  if (A.selMode && (m = c('[data-sopen]')) && !c('button')) return selFlip(m.dataset.sopen);
   if ((m = c('[data-sopen]')) && !c('button')) return openStoryDetails(m.dataset.sopen);
   if ((m = c('[data-adel]'))) return adminDelete(m.dataset.adel, m.dataset.title);
   if ((m = c('[data-oact]'))) return orderAction(+m.dataset.oid, m.dataset.oact);
