@@ -4300,7 +4300,7 @@ function paintTiers(body){
   });
 }
 /* ---- Broadcast tab: story cards to channels, broadcast to members, messages of the Mini App bell ---- */
-const BC = {d:null, img:'', imgKb:0, text:'', style:'aj', aud:'all', bt:'', bu:'', ttl:'0', app:true, q:'', sel:new Set()};
+const BC = {d:null, img:'', imgKb:0, text:'', style:'aj', aud:'all', btns:[{t:'', u:''}], xb:[], edit:null, ttl:'0', app:true, q:'', sel:new Set()};
 const BC_SMALL = '\u1d00\u0299\u1d04\u1d05\u1d07\ua730\u0262\u029c\u026a\u1d0a\u1d0b\u029f\u1d0d\u0274\u1d0f\u1d29\u01eb\u0280\ua731\u1d1b\u1d1c\u1d20\u1d21x\u028f\u1d22';   // small caps, the p is U+1D29 like the card
 const BC_KEEP = /\/\w|https?:\/\/|t\.me\/|www\.|[0-9_<>@#\[\]{}=]|\.\w{2,4}\b/;
 const bcSc = t => [...String(t).toLowerCase()].map(ch => { const i = ch.charCodeAt(0) - 97; return ch.length === 1 && i >= 0 && i < 26 ? BC_SMALL[i] : ch; }).join('');
@@ -4358,7 +4358,7 @@ function bcPaintStories(){
     <div style="min-width:0;flex:1"><b>${esc(s.title)}</b> <span class="by">${esc(s.status)}${s.published ? '' : ' | hidden'}</span>
     <div class="by">${s.cover ? '&#128444; Cover' : 'No cover'} | ${esc(bcEps(s))}</div>${genreLine(s)}
     <div class="by">${s.posted ? `<span class="tag live">Posted in ${s.posted} channel${s.posted > 1 ? 's' : ''}</span> ${bcWhen(s.last)}` : 'Not posted yet'}</div>
-    <div class="actions" style="padding:8px 0 0">${s.posted ? `<button class="btn small" data-bcpost="${esc(s.id)}|update" type="button">Update card</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|post" type="button">Post to new channels</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|repost" type="button">Post again</button><button class="btn danger small" data-bcpost="${esc(s.id)}|delete" type="button">Delete cards</button>` : `<button class="btn small" data-bcpost="${esc(s.id)}|post" type="button">Post card now</button>`}</div></div></div>`).join('') + (all.length > list.length ? `<div class="by" style="margin:8px 16px">Showing ${list.length} of ${all.length}. Select all and the Post all / Delete all buttons work on all ${all.length}; narrow the list with the search or the filters to see the rest.</div>` : '') || '<div class="empty">No story found.</div>';
+    <div class="actions" style="padding:8px 0 0"><button class="btn ghost small" data-bcedit="${esc(s.id)}" type="button">&#9998; Edit card</button>${s.posted ? `<button class="btn small" data-bcpost="${esc(s.id)}|update" type="button">Update card</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|post" type="button">Post to new channels</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|repost" type="button">Post again</button><button class="btn danger small" data-bcpost="${esc(s.id)}|delete" type="button">Delete cards</button>` : `<button class="btn small" data-bcpost="${esc(s.id)}|post" type="button">Post card now</button>`}</div></div></div>`).join('') + (all.length > list.length ? `<div class="by" style="margin:8px 16px">Showing ${list.length} of ${all.length}. Select all and the Post all / Delete all buttons work on all ${all.length}; narrow the list with the search or the filters to see the rest.</div>` : '') || '<div class="empty">No story found.</div>';
 }
 function bcPaintPreview(){
   const p = $('#bc_prev'); if (!p) return;
@@ -4375,7 +4375,7 @@ async function bcastAdmin(body, sig, tab){
     <label class="field"><span>Message (first line = heading)</span><textarea id="bc_text" rows="6" maxlength="3500" placeholder="Heading&#10;Your message..."></textarea></label>
     <div class="box" id="bc_prev" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0"></div>
     <label class="field"><span>Photo (optional)</span><input id="bc_img" type="file" accept="image/*"></label><div class="note" id="bc_imgnote"></div>
-    <div class="two"><label class="field"><span>Link button text (optional)</span><input id="bc_bt" maxlength="40" placeholder="Open"></label><label class="field"><span>Link</span><input id="bc_bu" type="url" inputmode="url" placeholder="https://"></label></div>
+    <div id="bc_btns"></div>
     <div class="two"><label class="field"><span>Auto-delete after hours (0 = keep)</span><input id="bc_ttl" type="number" min="0" max="720" inputmode="numeric"></label>
       <label class="field" style="align-self:end"><span><input type="checkbox" id="bc_app"> Show in app bell</span></label></div>
     <div class="actions" style="padding:8px 0 0"><button class="btn ghost small" data-bc="test" type="button">Send test to me</button><button class="btn small" data-bc="send" type="button">Send broadcast</button></div></div></div>
@@ -4383,7 +4383,7 @@ async function bcastAdmin(body, sig, tab){
     <p class="note" style="margin:6px 0 8px">Automatic posting of new stories is <b>${st.auto ? 'ON' : 'OFF'}</b> (change it under Channels). ${d.channels.filter(c => c.enabled).length} channel(s) are on. A card is prepared about 45 seconds after a new story is saved${st.ask ? ' and <b>the bot asks you first</b> in Telegram (Post now / Don\'t post)' : ''}. Bulk imports are not posted automatically. Cards for: <b>${({any: 'all stories', with: 'only stories with a cover', without: 'only stories without a cover'})[st.cover] || 'all stories'}</b> (change it under Channels).</p>
     <label class="field"><span>Search story</span><input id="bc_q" type="search" placeholder="Story name or ID"></label>
     <div id="fl_cards"></div></div>
-    <div class="box" id="bc_tools"></div><div id="bc_bulk"></div><div id="bc_stories"></div></div>
+    <div id="bc_edit"></div><div class="box" id="bc_tools"></div><div id="bc_bulk"></div><div id="bc_stories"></div></div>
   <div class="apane" data-pane="history"><div class="actions" style="margin:0 16px 8px"><button class="btn ghost small" data-bc="refresh" type="button">&#8635; Refresh</button></div>
     ${d.history.map(h => { const live = h.status === 'done' || h.status === 'interrupted';
       return `<div class="mrow"><b>#${h.id}</b> <span class="tag ${h.status === 'done' ? 'live' : ''}">${esc(BC_ST[h.status] || h.status)}</span>
@@ -4404,10 +4404,36 @@ async function bcastAdmin(body, sig, tab){
       <label class="field"><span>Send cards for</span><select id="bc_covset"><option value="any"${st.cover === 'any' ? ' selected' : ''}>All stories</option><option value="with"${st.cover === 'with' ? ' selected' : ''}>Only stories that have a cover</option><option value="without"${st.cover === 'without' ? ' selected' : ''}>Only stories without a cover</option></select></label>
       <label class="field"><span>Chat Group button link</span><input id="bc_curl" type="url" value="${esc(st.chat_url)}"></label>
       <label class="field"><span>AJ FM Stories Bot button link</span><input id="bc_burl" type="url" value="${esc(st.bot_url)}"></label>
+      <label class="field"><span>Channel Link button (green) - link</span><input id="bc_churl" type="url" placeholder="https://t.me/yourchannel" value="${esc(st.channel_url || '')}"></label><div class="note" style="margin:-4px 0 6px">${st.channel_effective ? `Now the green button opens ${esc(st.channel_effective)}.` : '<b>&#9888; No channel link yet: the green Channel Link button is hidden on the cards.</b>'} Leave the field empty to use the first channel's public link (a channel with a @username). Change it any time, then press Update on a posted card to refresh its buttons.</div>
+      <div id="bc_xb"></div>
       <div class="actions" style="padding:8px 0 0"><button class="btn small" data-bc="savesettings" type="button">Save settings</button></div></div></div>`;
-  $('#bc_aud').value = BC.aud; $('#bc_style').value = BC.style; $('#bc_text').value = BC.text; $('#bc_bt').value = BC.bt; $('#bc_bu').value = BC.bu; $('#bc_ttl').value = BC.ttl; $('#bc_app').checked = BC.app; $('#bc_q').value = BC.q; flPaint('cards');
+  $('#bc_aud').value = BC.aud; $('#bc_style').value = BC.style; $('#bc_text').value = BC.text; BC.xb = (st.extra_btns || []).map(b => ({...b})); bcPaintBtns(); bcPaintXb(); bcPaintEdit(); $('#bc_ttl').value = BC.ttl; $('#bc_app').checked = BC.app; $('#bc_q').value = BC.q; flPaint('cards');
   bcImgNote(); bcPaintPreview(); bcPaintStories();
   if (d.bulk && d.bulk.running) bcBulkPoll();
+}
+const BC_MAX_BTN = 6, BC_COLORS = [['', 'Default'], ['green', 'Green'], ['blue', 'Blue'], ['red', 'Red']];
+function bcBtnRows(list, pre){                                     // manual card buttons: text, link and colour; pre = id prefix
+  return list.map((b, i) => `<div class="two" style="align-items:end"><label class="field"><span>Button ${i + 1} text</span><input id="${pre}_t_${i}" maxlength="40" value="${esc(b.text)}"></label><label class="field"><span>Link</span><input id="${pre}_u_${i}" type="url" inputmode="url" placeholder="https://" value="${esc(b.url)}"></label>
+    <label class="field"><span>Colour</span><select id="${pre}_c_${i}">${BC_COLORS.map(c => `<option value="${c[0]}"${(b.color || '') === c[0] ? ' selected' : ''}>${c[1]}</option>`).join('')}</select></label>
+    <button class="btn ghost small" data-bc="${pre}rm:${i}" type="button" aria-label="Remove button ${i + 1}">&#10006;</button></div>`).join('')
+    + (list.length < BC_MAX_BTN ? `<div class="actions" style="padding:4px 0 0"><button class="btn ghost small" data-bc="${pre}add" type="button">+ Add manual button</button></div>` : '');
+}
+function bcPaintXb(){ const b = $('#bc_xb'); if (b) b.innerHTML = `<div class="note" style="margin:8px 0 4px"><b>Manual buttons on every card</b> (optional, up to ${BC_MAX_BTN}). They come after Play, Chat, Bot and Channel.</div>` + bcBtnRows(BC.xb, 'bcx'); }
+function bcPaintEdit(){
+  const box = $('#bc_edit'); if (!box) return; const e = BC.edit;
+  if (!e){ box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="box" style="border:1px solid var(--gold)"><b>&#9998; Edit card: ${esc(e.title)}</b>
+    <p class="note" style="margin:6px 0 8px">${e.custom ? 'This card uses your own text.' : 'This is the automatic text; edit it to make your own.'} ${e.posted ? `Posted in ${e.posted} channel(s).` : 'Not posted yet.'} Allowed: &lt;b&gt; &lt;i&gt; &lt;u&gt; &lt;s&gt; &lt;a href=""&gt; &lt;code&gt; &lt;blockquote&gt;. Max ${e.has_cover ? 1024 : 4096} characters.</p>
+    <label class="field"><span>Card text</span><textarea id="bce_cap" rows="12" style="font-family:monospace"></textarea></label>
+    <div class="note" style="margin:8px 0 4px"><b>Manual buttons for this card only</b></div>${bcBtnRows(e.buttons, 'bce')}
+    <div class="actions" style="padding:8px 0 0"><button class="btn small" data-bc="esave" type="button">${e.posted ? 'Save and update posted cards' : 'Save'}</button>${e.posted ? '<button class="btn ghost small" data-bc="esaveonly" type="button">Save only</button>' : ''}<button class="btn ghost small" data-bc="ereset" type="button">Back to automatic</button><button class="btn ghost small" data-bc="eclose" type="button">Close</button></div></div>`;
+  $('#bce_cap').value = e.caption;
+}
+
+function bcPaintBtns(){                                          // the link buttons under the message: any number up to BC_MAX_BTN, each with its text and link
+  const box = $('#bc_btns'); if (!box) return;
+  box.innerHTML = `<div class="note" style="margin:8px 0 4px">Link buttons (optional, up to ${BC_MAX_BTN}). Two short ones share a row.</div>` + BC.btns.map((b, i) => `<div class="two" style="align-items:end"><label class="field"><span>Button ${i + 1} text</span><input id="bcb_t_${i}" maxlength="40" placeholder="Open" value="${esc(b.t)}"></label><label class="field"><span>Link</span><input id="bcb_u_${i}" type="url" inputmode="url" placeholder="https://" value="${esc(b.u)}"></label>${BC.btns.length > 1 ? `<button class="btn ghost small" data-bc="rmb:${i}" type="button" aria-label="Remove button ${i + 1}">&#10006;</button>` : ''}</div>`).join('')
+    + (BC.btns.length < BC_MAX_BTN ? `<div class="actions" style="padding:4px 0 0"><button class="btn ghost small" data-bc="addbtn" type="button">+ Add another button</button></div>` : '');
 }
 function bcImgNote(){ const n = $('#bc_imgnote'); if (n) n.innerHTML = BC.img ? `Photo ready (${BC.imgKb} KB) <button class="btn ghost small" data-bc="rmimg" type="button">Remove photo</button>` : ''; }
 function bcPickImage(inp){
@@ -4421,10 +4447,11 @@ function bcPickImage(inp){
 function bcInput(e){
   const t = e.target; if (!t || !t.id) return;
   if (t.id === 'bc_text'){ BC.text = t.value; bcPaintPreview(); } else if (t.id === 'bc_style'){ BC.style = t.value; bcPaintPreview(); }
-  else if (t.id === 'bc_aud') BC.aud = t.value; else if (t.id === 'bc_bt') BC.bt = t.value; else if (t.id === 'bc_bu') BC.bu = t.value; else if (t.id === 'bc_ttl') BC.ttl = t.value; else if (t.id === 'bc_app') BC.app = t.checked;
+  else if (t.id === 'bc_aud') BC.aud = t.value; else if (t.id === 'bce_cap'){ if (BC.edit) BC.edit.caption = t.value; } else if (/^bc[ex]_[tuc]_\d+$/.test(t.id)){ const [pre, k, i] = t.id.split('_'), list = pre === 'bce' ? (BC.edit || {}).buttons : BC.xb; if (list && list[+i]) list[+i][{t:'text', u:'url', c:'color'}[k]] = t.value; } else if (t.id.startsWith('bcb_')){ const [, k, i] = t.id.split('_'); if (BC.btns[+i]) BC.btns[+i][k] = t.value; } else if (t.id === 'bc_ttl') BC.ttl = t.value; else if (t.id === 'bc_app') BC.app = t.checked;
   else if (t.id === 'bc_q'){ BC.q = t.value; bcPaintStories(); }
 }
 document.addEventListener('input', bcInput);
+document.addEventListener('change', e => { if (e.target && /^bc[ex]_c_\d+$/.test(e.target.id)) bcInput(e); });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t && t.dataset && t.dataset.bcchk){ if (t.checked) BC.sel.add(t.dataset.bcchk); else BC.sel.delete(t.dataset.bcchk); bcPaintTools(); return; }       // the tick box of a story card
@@ -4443,6 +4470,19 @@ function bcClick(c){
   if ((m = c('[data-bc]'))){
     const k = m.dataset.bc;
     if (k === 'refresh'){ loadAdmin(); return true; }
+    if (k === 'bcxadd'){ if (BC.xb.length < BC_MAX_BTN) BC.xb.push({text:'', url:'', color:''}); bcPaintXb(); return true; }
+    if (k.startsWith('bcxrm:')){ BC.xb.splice(+k.slice(6), 1); bcPaintXb(); return true; }
+    if (k === 'bceadd'){ if (BC.edit && BC.edit.buttons.length < BC_MAX_BTN) BC.edit.buttons.push({text:'', url:'', color:''}); bcPaintEdit(); return true; }
+    if (k.startsWith('bcerm:')){ if (BC.edit) BC.edit.buttons.splice(+k.slice(6), 1); bcPaintEdit(); return true; }
+    if (k === 'eclose'){ BC.edit = null; bcPaintEdit(); return true; }
+    if (k === 'esave' || k === 'esaveonly' || k === 'ereset'){
+      const e = BC.edit; if (!e) return true;
+      if (k === 'ereset' && !confirm('Remove your own text and buttons of this card and go back to the automatic card?')) return true;
+      return run('bce', async () => { const r = await call({action: k === 'ereset' ? 'card_reset' : 'card_save', story_id: e.id, caption: e.caption, buttons: e.buttons.filter(b => b.text.trim() || b.url.trim()), apply: k !== 'esaveonly', has_cover: e.has_cover});
+        if (r.ok){ BC.edit = null; loadAdmin(); } });
+    }
+    if (k === 'addbtn'){ if (BC.btns.length < BC_MAX_BTN) BC.btns.push({t:'', u:''}); bcPaintBtns(); return true; }
+    if (k.startsWith('rmb:')){ BC.btns.splice(+k.slice(4), 1); if (!BC.btns.length) BC.btns.push({t:'', u:''}); bcPaintBtns(); return true; }
     if (k === 'bulkstop') return run('bcstop', async () => { await call({action: 'bulk_cancel'}); bcBulkPoll(); });
     if (k === 'rmimg'){ BC.img = ''; BC.imgKb = 0; const f = $('#bc_img'); if (f) f.value = ''; bcImgNote(); return true; }
     if (k === 'send' || k === 'test'){
@@ -4450,12 +4490,12 @@ function bcClick(c){
       if (!BC.text.trim()){ toast('Write the message first', 3000); return true; }
       if (!test && !confirm(`Send this message to ${n} member(s)?`)) return true;
       return run('bcs', async () => {
-        const r = await call({action: 'send', text: BC.text, style: BC.style, audience: aud, image: BC.img, btn_text: BC.bt, btn_url: BC.bu, ttl_hours: +BC.ttl || 0, in_app: BC.app});
-        if (r.ok && !test){ BC.text = ''; BC.img = ''; BC.imgKb = 0; BC.bt = ''; BC.bu = ''; A.bsub = 'history'; loadAdmin(); }
+        const r = await call({action: 'send', text: BC.text, style: BC.style, audience: aud, image: BC.img, buttons: BC.btns.filter(b => b.t.trim() || b.u.trim()).map(b => ({text: b.t.trim(), url: b.u.trim()})), ttl_hours: +BC.ttl || 0, in_app: BC.app});
+        if (r.ok && !test){ BC.text = ''; BC.img = ''; BC.imgKb = 0; BC.btns = [{t:'', u:''}]; A.bsub = 'history'; loadAdmin(); }
       });
     }
     if (k === 'addchan') return run('bcc', async () => { const v = $('#bc_chat').value.trim(); if (!v) return toast('Type the channel first', 3000); const r = await call({action: 'channel_add', chat: v}); if (r.ok) loadAdmin(); });
-    if (k === 'savesettings') return run('bcset', async () => { const r = await call({action: 'settings', auto: $('#bc_auto').checked, ask: $('#bc_ask').checked, cover: $('#bc_covset').value, chat_url: $('#bc_curl').value.trim(), bot_url: $('#bc_burl').value.trim()}); if (r.ok) loadAdmin(); });
+    if (k === 'savesettings') return run('bcset', async () => { const r = await call({action: 'settings', auto: $('#bc_auto').checked, ask: $('#bc_ask').checked, cover: $('#bc_covset').value, chat_url: $('#bc_curl').value.trim(), bot_url: $('#bc_burl').value.trim(), channel_url: $('#bc_churl').value.trim(), extra_btns: BC.xb.filter(b => b.text.trim() || b.url.trim())}); if (r.ok) loadAdmin(); });
   }
   if ((m = c('[data-bcsel]'))){                                  // Select all / Deselect all (the stories that match the search and the filters)
     const all = bcFiltered();
@@ -4468,6 +4508,13 @@ function bcClick(c){
     const who = `${n} stor${n === 1 ? 'y' : 'ies'}${FL.cards.cover === 'with' ? ' (only those with a cover)' : FL.cards.cover === 'without' ? ' (only those without a cover)' : ''}${flActive(FL.cards) ? ' that match the filters' : ''}`;
     if (!confirm(mode === 'delete' ? `Delete the posted cards of ${who} from all channels?\n\nStories without a posted card are skipped. Telegram may refuse very old messages.` : `Post the cards of ${who} to every channel that is on?\n\nHidden stories and stories that already have a card are skipped. This takes about 3 seconds per story.`)) return true;
     return run('bcbulk', async () => { const r = await call({action: 'bulk', mode, ids, cover: FL.cards.cover}); if (r.ok){ BC.d.bulk = {running: true, mode, total: n, done: 0, ok: 0, skipped: 0, failed: 0, current: '', started: 1, errors: []}; bcPaintBulk(); bcPaintTools(); bcBulkPoll(); } });
+  }
+  if ((m = c('[data-bcedit]'))){
+    const sid = m.dataset.bcedit;
+    return run('bced' + sid, async () => { const r = await cpPost('/api/admin/bcast', {action: 'card_get', story_id: sid});
+      if (!r.ok) return toast(r.note || 'Could not open the card', 4000);
+      const s = (BC.d.stories || []).find(x => String(x.id) === String(sid)) || {};
+      BC.edit = {id: sid, title: s.title || sid, caption: r.caption, custom: r.custom, buttons: r.buttons || [], posted: r.posted, has_cover: r.has_cover || !!s.cover}; bcPaintEdit(); const b = $('#bc_edit'); if (b) b.scrollIntoView({behavior: 'smooth', block: 'start'}); });
   }
   if ((m = c('[data-bcpost]'))){
     const [sid, mode] = m.dataset.bcpost.split('|');
