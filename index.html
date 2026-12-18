@@ -5094,10 +5094,10 @@ function openEpisodes(sid, title, topic = '', tname = '', scope = ''){
     <div class="box"><b>Episode list</b><div class="ctl" style="padding:0"><input id="m_q" type="search" placeholder="Search number or title" aria-label="Search episodes"><div class="by" id="m_total"></div></div>
       <div id="m_bulk" style="margin-top:10px"><b style="font-size:14px">Bulk actions</b>
         <div class="by" style="margin:4px 0">This page (<span id="b_n">0</span> episodes shown)</div>
-        <div class="actions" style="padding:0" data-bulkmode="page"><button class="btn ghost small" data-bulk="free">Make free</button><button class="btn ghost small" data-bulk="premium">Make premium</button><button class="btn ghost small" data-bulk="free_days">Free for days&hellip;</button><button class="btn ghost small" data-bulk="hide">Hide</button><button class="btn ghost small" data-bulk="publish">Publish</button><button class="btn danger small" data-bulk="delete">Delete</button></div>
+        <div class="actions" style="padding:0" data-bulkmode="page"><button class="btn ghost small" data-ebulk="free">Make free</button><button class="btn ghost small" data-ebulk="premium">Make premium</button><button class="btn ghost small" data-ebulk="free_days">Free for days&hellip;</button><button class="btn ghost small" data-ebulk="hide">Hide</button><button class="btn ghost small" data-ebulk="publish">Publish</button><button class="btn danger small" data-ebulk="delete">Delete</button></div>
         <div class="by" style="margin:10px 0 4px">A range of episode numbers</div>
         <div class="two"><label class="field"><span>From</span><input id="b_from" type="number" min="1" inputmode="numeric" placeholder="1"></label><label class="field"><span>To</span><input id="b_to" type="number" min="1" inputmode="numeric" placeholder="100"></label></div>
-        <div class="actions" style="padding:0" data-bulkmode="range"><button class="btn ghost small" data-bulk="free">Make free</button><button class="btn ghost small" data-bulk="premium">Make premium</button><button class="btn ghost small" data-bulk="free_days">Free for days&hellip;</button><button class="btn ghost small" data-bulk="hide">Hide</button><button class="btn ghost small" data-bulk="publish">Publish</button><button class="btn danger small" data-bulk="delete">Delete</button></div>
+        <div class="actions" style="padding:0" data-bulkmode="range"><button class="btn ghost small" data-ebulk="free">Make free</button><button class="btn ghost small" data-ebulk="premium">Make premium</button><button class="btn ghost small" data-ebulk="free_days">Free for days&hellip;</button><button class="btn ghost small" data-ebulk="hide">Hide</button><button class="btn ghost small" data-ebulk="publish">Publish</button><button class="btn danger small" data-ebulk="delete">Delete</button></div>
       </div></div><div id="m_list"></div>`;
   openSheet('epman'); loadManage(); loadSaved();
 }
@@ -5544,7 +5544,7 @@ document.addEventListener('click', async e => {
   if (c('#m_check')) return runImport(true);
   if (c('#m_apply')){ if (!confirm('Import these episodes' + (M.tname && M.topic ? ' into ' + M.tname : '') + '?')) return; return runImport(false); }
   if (c('#m_bot')) return goBot(`import_${M.sid}_${M.topic || '0'}`);
-  if ((m = c('[data-bulk]'))) return bulkAction(m.dataset.bulk, m.parentElement.dataset.bulkmode);
+  if ((m = c('[data-ebulk]'))) return bulkAction(m.dataset.ebulk, m.parentElement.dataset.bulkmode);
   if ((m = c('[data-eedit]'))){ M.edit = +m.dataset.eedit; return renderManageList(); }
   if (c('#x_cancel')){ M.edit = null; return renderManageList(); }
   if ((m = c('[data-esave]'))) return saveEpisodeEdit(m.dataset.esave);
