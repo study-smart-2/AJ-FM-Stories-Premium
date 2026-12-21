@@ -2486,30 +2486,70 @@ function resetAppData(){
   CART = []; THEME = 'light'; LANG = 'en'; applyTheme(); applyLang(); renderHeader(); updateCartBadge(); renderMe(); toast(tr('presetdone'));
 }
 
+/* ---------- Story Request Controller (admin) ---------- */
+const RC_FIELDS = [['platform', '&#128421;&#65039; Platform'], ['language', '&#127760; Language'], ['status', '&#128304; Story status'], ['link', '&#128279; Story link'], ['cover', '&#128444;&#65039; Cover photo']];
+async function reqCtlAdmin(body, sig, tab){
+  const c = await api('/api/admin/requests/config', {signal: sig}); if (A.tab !== tab) return;
+  const sel = (id, v, opts) => `<select id="${id}">${opts.map(([k, t]) => `<option value="${k}"${v === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  body.innerHTML = `<div class="box"><b>&#128678; Open or close requests</b>
+      <p class="note" style="margin:6px 0 8px">Decides what members can do under <b>Request a Story</b>, in the Mini App and in the bot. Saved changes work at once.</p>
+      <label class="field"><span><input type="checkbox" id="rc_open" ${c.open ? 'checked' : ''}> Requests are OPEN (untick to close them for everybody)</span></label></div>
+    <div class="box"><b>&#128221; Form fields</b>
+      <p class="note" style="margin:6px 0 8px">The story name is always asked and always required. For every other field choose Required, Optional or Off (Off = not asked at all).</p>
+      ${RC_FIELDS.map(([k, t]) => `<label class="field"><span>${t}</span>${sel('rc_f_' + k, c.fields[k], [['required', 'Required'], ['optional', 'Optional'], ['off', 'Off']])}</label>`).join('')}</div>
+    <div class="box"><b>&#9201;&#65039; Time limit</b>
+      <label class="field"><span><input type="checkbox" id="rc_lon" ${c.limit.on ? 'checked' : ''}> Limit how often one member can request</span></label>
+      <div class="two"><label class="field"><span>Stories</span><input id="rc_lcount" type="number" min="1" max="100" inputmode="numeric" value="${+c.limit.count}"></label>
+        <label class="field"><span>Per</span>${sel('rc_lper', c.limit.period, c.periods.map(x => [x, x.charAt(0).toUpperCase() + x.slice(1)]))}</label></div>
+      <div class="note">Example: 1 story per month. It counts the last 30 days back from now (week 7, year 365). A rejected request does not count. You are never limited.</div>
+      <label class="field"><span>&#128172; Message when the limit is reached (you can use {count} {period} {date})</span><textarea id="rc_lmsg" rows="4" maxlength="600">${esc(c.limit_msg)}</textarea></label></div>
+    <div class="box"><b>&#128274; Message while requests are closed</b>
+      <label class="field"><span>Members see this (and a Contact Admin button${c.contact_url ? '' : ', once the Contact Bot is added'})</span><textarea id="rc_cmsg" rows="4" maxlength="600">${esc(c.closed_msg)}</textarea></label>
+      <div class="actions" style="padding:0"><button class="btn ghost small" id="rcDefaults" type="button" data-rcc="${esc(c.defaults.closed_msg)}" data-rcl="${esc(c.defaults.limit_msg)}">Use the default messages</button></div></div>
+    <div class="actions" style="margin:8px 16px"><button class="btn" id="rcSave" type="button">Save</button></div>`;
+}
+async function saveReqCtl(){
+  const fields = {}; RC_FIELDS.forEach(([k]) => fields[k] = $('#rc_f_' + k).value);
+  const body = {open: $('#rc_open').checked, fields, limit: {on: $('#rc_lon').checked, count: parseInt($('#rc_lcount').value) || 1, period: $('#rc_lper').value},
+    closed_msg: $('#rc_cmsg').value.trim(), limit_msg: $('#rc_lmsg').value.trim()};
+  try{ await cpPost('/api/admin/requests/config', body); toast('Saved. It is live now.', 3500); loadAdmin(); }catch(e){ toast(adminErr(e), 5000); }
+}
+
 /* ---------- request a story ---------- */
-const R = {tab:'new', d:{name:'', platform:'', language:'', status:'', link:''}, photo:'', items:null, state:'idle', err:'', sending:false};
+const R = {tab:'new', d:{name:'', platform:'', language:'', status:'', link:''}, photo:'', items:null, state:'idle', err:'', sending:false, cfg:null};
 const RQ_LANGS = ['Hindi', 'English', 'Hinglish', 'Other'], RQ_STATUS = ['Ongoing', 'Completed', 'Not sure'], RQ_PLATS = ['Pocket FM', 'Kuku FM', 'Audible', 'YouTube', 'Other'];
 const RQ_STAGES = ['pending', 'searching', 'posting', 'done'];
 function validWebLink(u){
   u = (u || '').trim(); if (!u || u.length > 500 || /\s/.test(u)) return '';
   try{ const x = new URL(u); if (!/^https?:$/.test(x.protocol) || x.username || x.password) return ''; const h = x.hostname.toLowerCase(); if (!h.includes('.') || h.endsWith('.') || !/^[a-z0-9.-]+$/.test(h)) return ''; return u; }catch(e){ return ''; }
 }
-function openRequest(tab){ if (tab) R.tab = tab; renderRequest(); openSheet('reqpage'); $('#reqpage').scrollTop = 0; }
+function openRequest(tab){ if (tab) R.tab = tab; R.cfg = null; renderRequest(); openSheet('reqpage'); $('#reqpage').scrollTop = 0; }
 function renderRequest(){
   $('#reqpage').innerHTML = `<div class="top"><button class="btn ghost small" id="rqBack" aria-label="Back">Back</button><strong>${tr('rqtitle')}</strong><span style="width:60px"></span></div>
     <div class="rq-tabs" role="tablist"><button class="rq-tab${R.tab === 'new' ? ' on' : ''}" data-rqtab="new" role="tab" aria-selected="${R.tab === 'new'}">${tr('rqnew')}</button><button class="rq-tab${R.tab === 'mine' ? ' on' : ''}" data-rqtab="mine" role="tab" aria-selected="${R.tab === 'mine'}">${tr('rqmine')}</button></div><div id="rqBody"></div>`;
   if (R.tab === 'new') paintRqForm(); else { paintRqList(); loadRequests(); }
 }
 const rqChips = (key, list) => `<div class="rq-chips" data-rqgrp="${key}">${list.map(x => `<button type="button" class="rq-chip${R.d[key] === x ? ' on' : ''}" data-rqval="${esc(x)}" aria-pressed="${R.d[key] === x}">${esc(x)}</button>`).join('')}</div>`;
+async function loadRqCfg(){
+  try{ R.cfg = await api('/api/requests/config', {retry: false, signal: fresh('rqcfg')}); }
+  catch(e){ if (e.aborted) return; R.cfg = {open: true, fields: {platform: 'required', language: 'required', status: 'required', link: 'optional', cover: 'optional'}, blocked: '', msg: ''}; }   // no answer: the server still checks every rule
+  if (R.tab === 'new') paintRqForm();
+}
+function rqContactBtn(){ return R.cfg && R.cfg.contact_url ? `<div class="pad" style="margin-top:10px"><button class="btn block" id="rqContact" type="button" data-url="${esc(R.cfg.contact_url)}">&#128104;&#8205;&#128188; Contact Admin</button></div>` : ''; }
 function paintRqForm(){
-  const d = R.d;
+  if (!R.cfg){ $('#rqBody').innerHTML = '<div class="sk hero"></div>'; return loadRqCfg(); }
+  const d = R.d, F = R.cfg.fields || {}, on = k => F[k] !== 'off', star = k => F[k] === 'required' ? ' *' : '';
+  if (R.cfg.blocked){                                                                   // closed by the admin, or this member reached the time limit
+    $('#rqBody').innerHTML = `<div class="empty"><b style="color:var(--text);font-size:16px">${R.cfg.blocked === 'closed' ? '&#9940;' : '&#9203;'}</b><div style="white-space:pre-line;margin:8px 0 4px;color:var(--text)">${esc(R.cfg.msg)}</div></div>${rqContactBtn()}`;
+    return;
+  }
   $('#rqBody').innerHTML = `<label class="field"><span>${tr('rqname')} *</span><input id="rq_name" value="${esc(d.name)}" maxlength="120" placeholder="${esc(tr('rqnameph'))}" autocomplete="off"></label>
     <div id="rqHits" style="margin:-4px 16px 12px"></div>
-    <div class="field"><span>${tr('rqplat')} *</span><input id="rq_plat" value="${esc(d.platform)}" maxlength="60" placeholder="${esc(tr('rqplatph'))}" autocomplete="off" style="margin-bottom:8px">${rqChips('platform', RQ_PLATS.slice(0, 4))}</div>
-    <div class="field"><span>${tr('rqlang')} *</span>${rqChips('language', RQ_LANGS)}</div>
-    <div class="field"><span>${tr('rqstat')} *</span>${rqChips('status', RQ_STATUS)}</div>
-    <label class="field"><span>${tr('rqlink')}</span><input id="rq_link" type="url" inputmode="url" value="${esc(d.link)}" maxlength="500" placeholder="${esc(tr('rqlinkph'))}" autocomplete="off"><div class="rq-hint" id="rqLinkHint"></div></label>
-    <div class="field"><span>${tr('rqcover')}</span><input id="rq_photo" type="file" accept="image/*"><div id="rq_prev"></div></div>
+    ${on('platform') ? `<div class="field"><span>${tr('rqplat')}${star('platform')}</span><input id="rq_plat" value="${esc(d.platform)}" maxlength="60" placeholder="${esc(tr('rqplatph'))}" autocomplete="off" style="margin-bottom:8px">${rqChips('platform', RQ_PLATS.slice(0, 4))}</div>` : ''}
+    ${on('language') ? `<div class="field"><span>${tr('rqlang')}${star('language')}</span>${rqChips('language', RQ_LANGS)}</div>` : ''}
+    ${on('status') ? `<div class="field"><span>${tr('rqstat')}${star('status')}</span>${rqChips('status', RQ_STATUS)}</div>` : ''}
+    ${on('link') ? `<label class="field"><span>${tr('rqlink')}${star('link')}</span><input id="rq_link" type="url" inputmode="url" value="${esc(d.link)}" maxlength="500" placeholder="${esc(tr('rqlinkph'))}" autocomplete="off"><div class="rq-hint" id="rqLinkHint"></div></label>` : ''}
+    ${on('cover') ? `<div class="field"><span>${tr('rqcover')}${star('cover')}</span><input id="rq_photo" type="file" accept="image/*"><div id="rq_prev"></div></div>` : ''}
     <div class="pad" style="margin-top:6px"><button class="btn block" id="rqSubmit">${tr('rqsubmit')}</button></div>`;
   paintRqPhoto();
 }
@@ -2549,15 +2589,18 @@ function paintRqList(){
 }
 async function submitRequest(){
   if (R.sending) return;
-  const d = R.d; d.name = ($('#rq_name').value || '').trim(); d.platform = ($('#rq_plat').value || '').trim(); d.link = ($('#rq_link').value || '').trim();
-  if (d.name.length < 2 || !d.platform || !d.language || !d.status) return toast(tr('rqneed'), 4000);
+  const d = R.d, F = (R.cfg && R.cfg.fields) || {}, val = id => { const e = $(id); return e ? (e.value || '').trim() : ''; };
+  d.name = val('#rq_name'); d.platform = F.platform === 'off' ? '' : val('#rq_plat'); d.link = F.link === 'off' ? '' : val('#rq_link');
+  if (F.language === 'off') d.language = ''; if (F.status === 'off') d.status = '';
+  const miss = d.name.length < 2 || (F.platform === 'required' && !d.platform) || (F.language === 'required' && !d.language) || (F.status === 'required' && !d.status) || (F.link === 'required' && !d.link) || (F.cover === 'required' && !R.photo);
+  if (miss) return toast(tr('rqneed'), 4000);
   if (d.link && !validWebLink(d.link)){ const h = $('#rqLinkHint'); if (h){ h.textContent = tr('rqbadlink'); h.className = 'rq-hint bad'; } return toast(tr('rqbadlink'), 4000); }
   R.sending = true; const b = $('#rqSubmit'); b.disabled = true; b.textContent = tr('rqsending');
   try{
     await api('/api/requests', {method: 'POST', retry: false, timeout: 60000, body: JSON.stringify({...d, cover: R.photo})});
     toast(tr('rqdone'), 5000);
-    R.d = {name:'', platform:'', language:'', status:'', link:''}; R.photo = ''; R.items = null; R.tab = 'mine'; renderRequest();
-  }catch(e){ toast(errText(e), 6000); const b2 = $('#rqSubmit'); if (b2){ b2.disabled = false; b2.textContent = tr('rqsubmit'); } }
+    R.d = {name:'', platform:'', language:'', status:'', link:''}; R.photo = ''; R.items = null; R.cfg = null; R.tab = 'mine'; renderRequest();
+  }catch(e){ toast(errText(e), 6000); if (e && (e.status === 403 || e.status === 429)){ R.cfg = null; paintRqForm(); } const b2 = $('#rqSubmit'); if (b2){ b2.disabled = false; b2.textContent = tr('rqsubmit'); } }
   finally{ R.sending = false; }
 }
 
@@ -3125,7 +3168,7 @@ function renderStory(){
       <div class="sh-top"><button class="fab" id="storyBack" aria-label="Back">&#8592;</button><div><button class="fab" id="storyCopy" aria-label="Copy story link">&#128279;</button><button class="fab" id="storyShare" aria-label="Share story">&#10150;</button><button class="fab" id="storyWish" aria-pressed="${!!wishOn}" aria-label="Wishlist">${wishOn ? '&#9829;' : '&#9825;'}</button></div></div>
       ${heroBanners(s)}<h2 class="title">${esc(s.title)}</h2>${(s.aliases || []).length ? `<div class="by">Also known as: ${s.aliases.map(esc).join(' &middot; ')}</div>` : ''}<div class="by">${tr('sby')} ${esc(s.author || "AJ's FM")}</div>
       <div class="tags">${mainGenres(s).map(g => `<button class="tag gold" type="button" data-subtag="1" data-main="${esc(g)}">${esc(g)}</button>`).join('')}${subGenres(s).length ? `<span class="tag" style="background:none;border:0;opacity:.6;padding-left:4px">${tr('ssub')}</span>` + subGenres(s).map(g => `<button class="tag" type="button" style="opacity:.8" data-subtag="1" data-main="${esc(mainGenres(s)[0] || '')}" data-sub="${esc(g)}">${esc(g)}</button>`).join('') : ''}${s.language ? `<span class="tag">${esc(s.language)}</span>` : ''}${s.voice ? `<span class="tag">${esc(s.voice)} voice</span>` : ''}
-      <span class="tag${s.status === 'Ongoing' ? ' live' : ' gold'}">${esc(s.status || 'Ongoing')}</span>${ac === 'free' || a.full || a.admin || !(s.options || []).length ? '' : `<span class="tag gold">${esc(range)}</span>`}${s.published === false ? '<span class="tag warn">Unpublished</span>' : ''}</div></div>
+      <span class="tag${s.status === 'Ongoing' ? ' live' : ' gold'}">${esc(s.status || 'Ongoing')}</span>${ac === 'free' || a.full || a.admin || !(s.options || []).length ? '' : `<span class="tag gold">${esc(range)}</span>`}${s.published === false ? '<span class="tag warn">Hidden from store</span>' : ''}</div></div>
     ${s.preview ? `<div class="desc clamp" id="desc" data-tx="${esc(s.preview)}">${esc(tx(s.preview))}</div><div class="pad"><button class="link" id="more">${tr('smore')}</button></div>` : ''}
     <div class="stats"><div class="stat"><small>${tr('splat')}</small><b>${esc(s.platform || '-')}</b></div><div class="stat"><small>${tr('seps')}</small><b>${esc(s.episodes_text || (s.ep_first && s.ep_last ? s.ep_first + '-' + s.ep_last : V.totalAll || 0))}</b></div>
       <div class="stat"><small>${tr('shrs')}</small><b>${s.seconds ? Math.round(s.seconds / 3600) || '<1' : 0}</b></div></div>
@@ -3193,7 +3236,7 @@ async function playFirst(from, demo){
 }
 
 /* ---------- admin ---------- */
-const A = {sel: new Set(), selMode: false, tab:'stories', sq:'', pub:'', sort:'az', oq:'', ostatus:'', list:[], sub:'all', cols:[], view:'home', csub:'coupons', cbsub:'rules', bsub:'send', colsLoaded:false};
+const A = {tab:'stories', sq:'', pub:'', sort:'az', oq:'', ostatus:'', list:[], sub:'all', cols:[], view:'home', csub:'coupons', cbsub:'rules', bsub:'send', colsLoaded:false};
 const M = {sid:null, title:'', topic:'', tname:'', scope:'', page:1, q:'', eps:[], total:0, state:'idle', edit:null, fileName:''};
 const E = {id:null, cover:'', photo:''};
 const INFO = {};                                       // remembers cards so a tap can start playback without another request
@@ -3219,20 +3262,15 @@ const ATABS = [
   {k:'updates', ic:'📣', t:'Updates', d:'Daily reports and away mode'},
   {k:'bcast', ic:'📢', t:'Broadcast', d:'Messages, channel story cards, app messages'},
   {k:'feedback', ic:'💡', t:'Feedback', d:'Ideas and suggestions from members'},
+  {k:'reqctl', ic:'🙋', t:'Story Requests', d:'Fields, time limit, open or close'},
   {k:'index', ic:'🗂️', t:'Index Bot', d:'Auto-publish files into stories'},
   {k:'stats', ic:'📊', t:'Analytics', d:'Sales, users and listeners'},
   {k:'audit', ic:'🧾', t:'Audit log', d:'Every admin action recorded'},
   {k:'reset', ic:'⚠️', t:'Reset data', d:'Danger zone. Handle with care', danger:true}
 ];
 const atab = k => ATABS.find(x => x.k === k) || ATABS[0];
-function adminStatusTabs(){                                        // one tab for every status that has stories with at least one episode: Ongoing and Completed first, then the others A to Z
-  const seen = new Map();
-  (A.list || []).forEach(s => { if (s.published && s.episodes > 0 && !inCollection(s)){ const k = stNorm(s); if (!seen.has(k)) seen.set(k, String(s.status || 'Ongoing').trim()); } });
-  const rank = k => k === 'ongoing' ? 0 : k === 'completed' ? 1 : 2;
-  return [...seen.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).map(([k, v]) => ['st:' + k, v.charAt(0).toUpperCase() + v.slice(1)]);
-}
 function adminSubs(k){                                           // [key, label, count?] for the sub tabs row and the menu
-  if (k === 'stories') return [['all', 'All'], ...adminStatusTabs(), ['soon', 'Soon'], ['unpub', 'Unpublished'], ...(A.cols || []).map(c => ['c:' + c.id, (c.emoji ? c.emoji + ' ' : '') + c.name])].map(([key, t]) => [key, t, A.list.length ? A.list.filter(s => inSub(s, key)).length : null]);
+  if (k === 'stories') return [['all', 'All'], ['ongoing', 'Ongoing'], ['completed', 'Completed'], ['other', 'Soon'], ...(A.cols || []).map(c => ['c:' + c.id, (c.emoji ? c.emoji + ' ' : '') + c.name])].map(([key, t]) => [key, t, A.list.length ? A.list.filter(s => inSub(s, key)).length : null]);
   if (k === 'orders') return [['', 'All'], ...['pending', 'approved', 'rejected', 'revoked', 'refunded', 'cancelled'].map(s => [s, STATUS[s][0]])];
   if (k === 'coupons') return [['coupons', 'Coupons'], ['banners', 'Offer banners']];
   if (k === 'combos') return [['rules', 'Combination rules'], ['daily', 'Daily combos']];
@@ -3711,13 +3749,12 @@ const storyBtns = s => `<button class="btn ghost small" data-aedit="${esc(s.id)}
   <button class="btn ghost small" data-apub="${esc(s.id)}" data-to="${s.published ? 0 : 1}">${s.published ? 'Unpublish' : 'Publish'}</button>${String(s.status || '').toLowerCase() === 'ongoing' ? `<button class="btn ok small" data-acomplete="${esc(s.id)}" data-title="${esc(s.title)}">&#10003; Mark as complete</button>` : ''}<button class="btn danger small" data-adel="${esc(s.id)}" data-title="${esc(s.title)}">Delete</button>`;
 const stNorm = s => String(s.status || 'Ongoing').trim().toLowerCase();
 const inCollection = s => (A.cols || []).some(c => (c.story_ids || []).map(String).includes(String(s.id)));
-const noEps = s => !(s.episodes > 0);                                   // not one episode added yet = Soon (an unpublished story is only in All and Unpublished: no status tab, no Soon)
-const inSub = (s, k) => k === 'all' ? true : k === 'soon' ? s.published && noEps(s) : k === 'unpub' ? !s.published : k.startsWith('st:') ? s.published && !noEps(s) && !inCollection(s) && stNorm(s) === k.slice(3) : ((A.cols.find(c => 'c:' + c.id === k) || {story_ids: []}).story_ids.map(String).includes(String(s.id)));      // a story inside a collection is not shown in the status tabs
+const inSub = (s, k) => k === 'all' ? true : k === 'ongoing' ? !inCollection(s) && stNorm(s) === 'ongoing' : k === 'completed' ? !inCollection(s) && stNorm(s) === 'completed' : k === 'other' ? !inCollection(s) && !['ongoing', 'completed'].includes(stNorm(s)) : ((A.cols.find(c => 'c:' + c.id === k) || {story_ids: []}).story_ids.map(String).includes(String(s.id)));      // a story inside a collection is not shown in the status tabs
 /* Multi-filter panel shared by the Stories tab (FL.stories) and Broadcast > Story cards (FL.cards): genres (tap several, match Any / All), status, language, voice, cover and (cards) posted - all at the same time. */
 const flNew = () => ({genres: new Set(), mode: 'any', status: '', lang: '', voice: '', cover: 'any', posted: '', open: false});
 const FL = {stories: flNew(), cards: flNew()};
 const flCover = s => typeof s.cover === 'boolean' ? s.cover : isImg(s.cover);
-const flStatus = s => { if (!(s.episodes > 0)) return 'soon'; const x = String(s.status || 'Ongoing').trim().toLowerCase(); return x === 'ongoing' || x === 'completed' ? x : 'other'; };
+const flStatus = s => { const x = String(s.status || 'Ongoing').trim().toLowerCase(); return x === 'ongoing' || x === 'completed' ? x : 'other'; };
 const flActive = f => f.genres.size + (f.status ? 1 : 0) + (f.lang ? 1 : 0) + (f.voice ? 1 : 0) + (f.cover !== 'any' ? 1 : 0) + (f.posted ? 1 : 0);
 const genreOk = (s, f) => !f || (f === 'none' ? !mainGenres(s).length && !subGenres(s).length : f.startsWith('m:') ? mainGenres(s).includes(f.slice(2)) : subGenres(s).includes(f.slice(2)));
 function flMatch(s, f){
@@ -3753,7 +3790,7 @@ function flPaint(key){
       <small class="note">Tap one or more genres.</small>
       <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:170px;overflow:auto;margin:6px 0 10px">${srt(m).map(([g, c]) => chip('m:' + g, g, c)).join('')}${none ? chip('none', 'No genre', none) : ''}</div>
       ${sb.size ? `<small class="note">Sub genres</small><div style="display:flex;flex-wrap:wrap;gap:6px;max-height:130px;overflow:auto;margin:6px 0 10px">${srt(sb).map(([g, c]) => chip('s:' + g, g, c)).join('')}</div>` : ''}
-      <div class="two" style="margin:0">${sel('status', 'Status', [['', 'All'], ['ongoing', 'Ongoing'], ['completed', 'Completed'], ['soon', 'Soon (no episodes)'], ['other', 'Other status']], f.status)}${sel('cover', 'Cover', [['any', 'All'], ['with', 'With a cover'], ['without', 'Without a cover']], f.cover)}</div>
+      <div class="two" style="margin:0">${sel('status', 'Status', [['', 'All'], ['ongoing', 'Ongoing'], ['completed', 'Completed'], ['other', 'Soon / other']], f.status)}${sel('cover', 'Cover', [['any', 'All'], ['with', 'With a cover'], ['without', 'Without a cover']], f.cover)}</div>
       <div class="two" style="margin:0">${lg.size ? sel('lang', 'Language', named(lg), f.lang) : ''}${vo.size ? sel('voice', 'Voice', named(vo), f.voice) : ''}${key === 'cards' ? sel('posted', 'Card', [['', 'All'], ['yes', 'Already posted'], ['no', 'Not posted yet']], f.posted) : ''}</div></div>` : ''}`;
 }
 const flRefresh = key => { flPaint(key); if (key === 'stories') paintAdminStories(); else bcPaintStories(); };
@@ -3769,25 +3806,22 @@ document.addEventListener('change', e => {                        // the selects
 });
 const epSpanText = (a, b, n) => a != null && b != null ? (a === b ? `Episode ${a}` : `Episodes ${a} to ${b}`) : (n ? `${n} eps` : 'No episodes yet');      // "Episodes A to B"
 const adminEps = s => epSpanText((s.adm || {}).ep_from, (s.adm || {}).ep_to, s.episodes);
-const genreLine = s => { const mg = mainGenres(s); return mg.length ? `<div class="by" style="margin-top:4px">&#129513; <b>${esc(mg.join(', '))}</b></div>` : ''; };      // main genre only (sub genres stay on the story page)
-const genreTag = s => { const mg = mainGenres(s); return mg.length ? ` <span class="tag live" title="Main genre"><b>${esc(mg.join(', '))}</b></span>` : ''; };      // main genre only, beside the status tag
-const epBox = x => `<span class="tag" style="display:inline-block;margin:0 6px 4px 0;border-radius:8px">${x}</span>`;
-const topicEps = t => { const e = t.ep_from != null ? (t.ep_from === t.ep_to ? `Episode ${t.ep_from}` : `Episodes ${t.ep_from} to ${t.ep_to}`) : (t.eps ? `${t.eps} eps` : 'No episodes yet'); return epBox(esc(e)) + (t.gaps ? `<span class="tag warn" style="display:inline-block;margin:0 0 4px;border-radius:8px;white-space:normal">&#9888; Missing: ${esc(t.gaps)}</span>` : ''); };   // gaps lie only between the topic's first and last episode
+const genreLine = s => { const mg = mainGenres(s), sg = subGenres(s); return mg.length || sg.length ? `<div class="by" style="margin-top:4px">&#129513; <b>${esc(mg.join(', ') || '-')}</b>${sg.length ? ' | ' + esc(sg.join(', ')) : ''}</div>` : ''; };
 const adminList = () => A.list.filter(s => inSub(s, A.sub) && flMatch(s, FL.stories)).sort(SORTS[A.sort] || SORTS.az);
 function paintAdminStories(){
   const box = $('#astories'); if (!box) return;
   if (!adminSubs('stories').some(x => x[0] === A.sub)) A.sub = 'all';
   paintSubRow(); bannerLine();
   const list = adminList();
-  box.innerHTML = list.map(s => { const tp = (s.adm || {}).topics || [];
-    const on = A.selMode && A.sel.has(String(s.id));
-    return `<div class="mrow scard" data-sopen="${esc(s.id)}" role="button" tabindex="0" aria-label="Open details of ${esc(s.title)}" style="cursor:pointer;position:relative${on ? ';outline:2px solid var(--gold)' : ''}">${A.selMode ? `<span aria-hidden="true" style="position:absolute;top:10px;right:10px;width:24px;height:24px;border-radius:50%;border:2px solid var(--gold);display:grid;place-items:center;font-size:14px;font-weight:800;background:${on ? 'var(--gold)' : 'transparent'};color:#111">${on ? '&#10003;' : ''}</span>` : ''}
+  box.innerHTML = list.map(s => { const tp = (s.adm || {}).topics || [], gl = gapLine(s);
+    return `<div class="mrow scard" data-sopen="${esc(s.id)}" role="button" tabindex="0" aria-label="Open details of ${esc(s.title)}" style="cursor:pointer">
       <div style="display:flex;gap:12px;align-items:flex-start">${isImg(s.cover) ? `<img src="${esc(s.cover)}" alt="" loading="lazy" style="width:76px;height:76px;object-fit:cover;border-radius:12px;flex:none;background:var(--panel)">` : `<div style="width:76px;height:76px;border-radius:12px;flex:none;background:var(--panel);display:flex;align-items:center;justify-content:center;font-size:26px">${esc(s.cover || '?')}</div>`}
         <div style="min-width:0;flex:1"><h4 style="margin:0 0 4px">${esc(s.title)}</h4>
-          <div><span class="tag idchip" data-cpid="${esc(s.id)}" title="Tap to copy the story ID">ID ${esc(s.id)}</span> ${s.published ? '<span class="tag live">Published</span>' : '<span class="tag warn">Unpublished</span>'}${s.featured ? ' <span class="tag gold">Featured</span>' : ''} <span class="tag">${esc(s.status || 'Ongoing')}</span>${genreTag(s)}</div></div></div>
-      <div style="margin:10px 0 0">${tp.map(t => `<div class="by" style="margin:6px 0 0">${t.name ? `<b>${esc(t.name)}</b><div style="margin:4px 0">${topicEps(t)}</div>` : `<div style="margin:0 0 4px">${topicEps(t)}</div>`}${secLine(t.s)}</div>`).join('')}</div>
-      ${A.selMode ? '' : `<div class="actions" style="padding:10px 0 0">${storyBtns(s)}</div>`}</div>`; }).join('') || '<div class="empty">No stories in this tab.</div>'; axIn(box);
-  box.insertAdjacentHTML('afterbegin', selBar());
+          <div><span class="tag idchip" data-cpid="${esc(s.id)}" title="Tap to copy the story ID">ID ${esc(s.id)}</span> ${s.published ? '<span class="tag live">Published</span>' : '<span class="tag warn">Hidden</span>'}${s.featured ? ' <span class="tag gold">Featured</span>' : ''} <span class="tag">${esc(s.status || 'Ongoing')}</span> <span class="tag">${esc(adminEps(s))}</span></div>
+          ${genreLine(s)}
+          ${gl ? `<div class="by" style="color:var(--warn);margin-top:4px">&#9888; Missing episodes: ${esc(gl)}</div>` : ''}</div></div>
+      <div style="margin:10px 0 0">${tp.map(t => `<div class="by" style="margin:6px 0 0">${t.name ? `<b>${esc(t.name)}</b><br>` : ''}${secLine(t.s)}</div>`).join('')}</div>
+      <div class="actions" style="padding:10px 0 0">${storyBtns(s)}</div></div>`; }).join('') || '<div class="empty">No stories in this tab.</div>'; axIn(box);
 }
 async function adminComplete(id, title){
   if (!confirm(`Mark "${title}" as Completed? It stops from the daily update reports and shows in the Completed row.`)) return;
@@ -3815,7 +3849,7 @@ async function openStoryDetails(id, dir){                    // tap on a story c
   const rich = t => esc(String(t || '').replace(/\r/g, '').trim()).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');     // notes keep their line breaks; **bold** shows as bold instead of stars
   const epsTxt = f.episodes_text ? String(f.episodes_text).replace(/\u221e/g, 'ongoing') : '';
   body.innerHTML = `${isImg(f.cover) ? `<img class="sdcover" src="${esc(f.cover)}" alt="">` : ''}
-    <div style="margin-bottom:12px">${f.published ? '<span class="tag live">Published</span>' : '<span class="tag warn">Unpublished</span>'}${f.featured ? ' <span class="tag gold">Featured</span>' : ''} <span class="tag">${esc(f.status || 'Ongoing')}</span> <span class="tag">${f.episodes} eps</span></div>
+    <div style="margin-bottom:12px">${f.published ? '<span class="tag live">Published</span>' : '<span class="tag warn">Hidden</span>'}${f.featured ? ' <span class="tag gold">Featured</span>' : ''} <span class="tag">${esc(f.status || 'Ongoing')}</span> <span class="tag">${f.episodes} eps</span></div>
     <div class="box"><b>Details</b>${kv('ID', f.id)}${kv('Author', f.author)}${kv('Main genre', f.genre)}${kv('Sub genres', f.sub_genre)}${kv('Language', f.language)}${kv('Voice', f.voice)}${kv('Episodes', epsTxt)}${kv('Also known as', (f.aliases || []).join(', '))}${kv('Listeners', f.listeners)}${f.update_next ? kv('Next update report', new Date(f.update_next * 1000).toLocaleString()) : ''}</div>
     ${f.preview ? `<div class="box"><b>Story summary</b><p class="sdtext">${rich(f.preview)}</p></div>` : ''}
     ${f.notes ? `<div class="box"><b>Notes</b><p class="sdtext">${rich(f.notes)}</p></div>` : ''}
@@ -4300,7 +4334,7 @@ function paintTiers(body){
   });
 }
 /* ---- Broadcast tab: story cards to channels, broadcast to members, messages of the Mini App bell ---- */
-const BC = {d:null, img:'', imgKb:0, text:'', style:'aj', aud:'all', btns:[{t:'', u:''}], xb:[], edit:null, ttl:'0', app:true, q:'', sel:new Set()};
+const BC = {d:null, img:'', imgKb:0, text:'', style:'aj', aud:'all', bt:'', bu:'', ttl:'0', app:true, q:'', sel:new Set()};
 const BC_SMALL = '\u1d00\u0299\u1d04\u1d05\u1d07\ua730\u0262\u029c\u026a\u1d0a\u1d0b\u029f\u1d0d\u0274\u1d0f\u1d29\u01eb\u0280\ua731\u1d1b\u1d1c\u1d20\u1d21x\u028f\u1d22';   // small caps, the p is U+1D29 like the card
 const BC_KEEP = /\/\w|https?:\/\/|t\.me\/|www\.|[0-9_<>@#\[\]{}=]|\.\w{2,4}\b/;
 const bcSc = t => [...String(t).toLowerCase()].map(ch => { const i = ch.charCodeAt(0) - 97; return ch.length === 1 && i >= 0 && i < 26 ? BC_SMALL[i] : ch; }).join('');
@@ -4358,7 +4392,7 @@ function bcPaintStories(){
     <div style="min-width:0;flex:1"><b>${esc(s.title)}</b> <span class="by">${esc(s.status)}${s.published ? '' : ' | hidden'}</span>
     <div class="by">${s.cover ? '&#128444; Cover' : 'No cover'} | ${esc(bcEps(s))}</div>${genreLine(s)}
     <div class="by">${s.posted ? `<span class="tag live">Posted in ${s.posted} channel${s.posted > 1 ? 's' : ''}</span> ${bcWhen(s.last)}` : 'Not posted yet'}</div>
-    <div class="actions" style="padding:8px 0 0"><button class="btn ghost small" data-bcedit="${esc(s.id)}" type="button">&#9998; Edit card</button>${s.posted ? `<button class="btn small" data-bcpost="${esc(s.id)}|update" type="button">Update card</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|post" type="button">Post to new channels</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|repost" type="button">Post again</button><button class="btn danger small" data-bcpost="${esc(s.id)}|delete" type="button">Delete cards</button>` : `<button class="btn small" data-bcpost="${esc(s.id)}|post" type="button">Post card now</button>`}</div></div></div>`).join('') + (all.length > list.length ? `<div class="by" style="margin:8px 16px">Showing ${list.length} of ${all.length}. Select all and the Post all / Delete all buttons work on all ${all.length}; narrow the list with the search or the filters to see the rest.</div>` : '') || '<div class="empty">No story found.</div>';
+    <div class="actions" style="padding:8px 0 0">${s.posted ? `<button class="btn small" data-bcpost="${esc(s.id)}|update" type="button">Update card</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|post" type="button">Post to new channels</button><button class="btn ghost small" data-bcpost="${esc(s.id)}|repost" type="button">Post again</button><button class="btn danger small" data-bcpost="${esc(s.id)}|delete" type="button">Delete cards</button>` : `<button class="btn small" data-bcpost="${esc(s.id)}|post" type="button">Post card now</button>`}</div></div></div>`).join('') + (all.length > list.length ? `<div class="by" style="margin:8px 16px">Showing ${list.length} of ${all.length}. Select all and the Post all / Delete all buttons work on all ${all.length}; narrow the list with the search or the filters to see the rest.</div>` : '') || '<div class="empty">No story found.</div>';
 }
 function bcPaintPreview(){
   const p = $('#bc_prev'); if (!p) return;
@@ -4375,7 +4409,7 @@ async function bcastAdmin(body, sig, tab){
     <label class="field"><span>Message (first line = heading)</span><textarea id="bc_text" rows="6" maxlength="3500" placeholder="Heading&#10;Your message..."></textarea></label>
     <div class="box" id="bc_prev" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0"></div>
     <label class="field"><span>Photo (optional)</span><input id="bc_img" type="file" accept="image/*"></label><div class="note" id="bc_imgnote"></div>
-    <div id="bc_btns"></div>
+    <div class="two"><label class="field"><span>Link button text (optional)</span><input id="bc_bt" maxlength="40" placeholder="Open"></label><label class="field"><span>Link</span><input id="bc_bu" type="url" inputmode="url" placeholder="https://"></label></div>
     <div class="two"><label class="field"><span>Auto-delete after hours (0 = keep)</span><input id="bc_ttl" type="number" min="0" max="720" inputmode="numeric"></label>
       <label class="field" style="align-self:end"><span><input type="checkbox" id="bc_app"> Show in app bell</span></label></div>
     <div class="actions" style="padding:8px 0 0"><button class="btn ghost small" data-bc="test" type="button">Send test to me</button><button class="btn small" data-bc="send" type="button">Send broadcast</button></div></div></div>
@@ -4383,7 +4417,7 @@ async function bcastAdmin(body, sig, tab){
     <p class="note" style="margin:6px 0 8px">Automatic posting of new stories is <b>${st.auto ? 'ON' : 'OFF'}</b> (change it under Channels). ${d.channels.filter(c => c.enabled).length} channel(s) are on. A card is prepared about 45 seconds after a new story is saved${st.ask ? ' and <b>the bot asks you first</b> in Telegram (Post now / Don\'t post)' : ''}. Bulk imports are not posted automatically. Cards for: <b>${({any: 'all stories', with: 'only stories with a cover', without: 'only stories without a cover'})[st.cover] || 'all stories'}</b> (change it under Channels).</p>
     <label class="field"><span>Search story</span><input id="bc_q" type="search" placeholder="Story name or ID"></label>
     <div id="fl_cards"></div></div>
-    <div id="bc_edit"></div><div class="box" id="bc_tools"></div><div id="bc_bulk"></div><div id="bc_stories"></div></div>
+    <div class="box" id="bc_tools"></div><div id="bc_bulk"></div><div id="bc_stories"></div></div>
   <div class="apane" data-pane="history"><div class="actions" style="margin:0 16px 8px"><button class="btn ghost small" data-bc="refresh" type="button">&#8635; Refresh</button></div>
     ${d.history.map(h => { const live = h.status === 'done' || h.status === 'interrupted';
       return `<div class="mrow"><b>#${h.id}</b> <span class="tag ${h.status === 'done' ? 'live' : ''}">${esc(BC_ST[h.status] || h.status)}</span>
@@ -4404,36 +4438,10 @@ async function bcastAdmin(body, sig, tab){
       <label class="field"><span>Send cards for</span><select id="bc_covset"><option value="any"${st.cover === 'any' ? ' selected' : ''}>All stories</option><option value="with"${st.cover === 'with' ? ' selected' : ''}>Only stories that have a cover</option><option value="without"${st.cover === 'without' ? ' selected' : ''}>Only stories without a cover</option></select></label>
       <label class="field"><span>Chat Group button link</span><input id="bc_curl" type="url" value="${esc(st.chat_url)}"></label>
       <label class="field"><span>AJ FM Stories Bot button link</span><input id="bc_burl" type="url" value="${esc(st.bot_url)}"></label>
-      <label class="field"><span>Channel Link button (green) - link</span><input id="bc_churl" type="url" placeholder="https://t.me/yourchannel" value="${esc(st.channel_url || '')}"></label><div class="note" style="margin:-4px 0 6px">${st.channel_effective ? `Now the green button opens ${esc(st.channel_effective)}.` : '<b>&#9888; No channel link yet: the green Channel Link button is hidden on the cards.</b>'} Leave the field empty to use the first channel's public link (a channel with a @username). Change it any time, then press Update on a posted card to refresh its buttons.</div>
-      <div id="bc_xb"></div>
       <div class="actions" style="padding:8px 0 0"><button class="btn small" data-bc="savesettings" type="button">Save settings</button></div></div></div>`;
-  $('#bc_aud').value = BC.aud; $('#bc_style').value = BC.style; $('#bc_text').value = BC.text; BC.xb = (st.extra_btns || []).map(b => ({...b})); bcPaintBtns(); bcPaintXb(); bcPaintEdit(); $('#bc_ttl').value = BC.ttl; $('#bc_app').checked = BC.app; $('#bc_q').value = BC.q; flPaint('cards');
+  $('#bc_aud').value = BC.aud; $('#bc_style').value = BC.style; $('#bc_text').value = BC.text; $('#bc_bt').value = BC.bt; $('#bc_bu').value = BC.bu; $('#bc_ttl').value = BC.ttl; $('#bc_app').checked = BC.app; $('#bc_q').value = BC.q; flPaint('cards');
   bcImgNote(); bcPaintPreview(); bcPaintStories();
   if (d.bulk && d.bulk.running) bcBulkPoll();
-}
-const BC_MAX_BTN = 6, BC_COLORS = [['', 'Default'], ['green', 'Green'], ['blue', 'Blue'], ['red', 'Red']];
-function bcBtnRows(list, pre){                                     // manual card buttons: text, link and colour; pre = id prefix
-  return list.map((b, i) => `<div class="two" style="align-items:end"><label class="field"><span>Button ${i + 1} text</span><input id="${pre}_t_${i}" maxlength="40" value="${esc(b.text)}"></label><label class="field"><span>Link</span><input id="${pre}_u_${i}" type="url" inputmode="url" placeholder="https://" value="${esc(b.url)}"></label>
-    <label class="field"><span>Colour</span><select id="${pre}_c_${i}">${BC_COLORS.map(c => `<option value="${c[0]}"${(b.color || '') === c[0] ? ' selected' : ''}>${c[1]}</option>`).join('')}</select></label>
-    <button class="btn ghost small" data-bc="${pre}rm:${i}" type="button" aria-label="Remove button ${i + 1}">&#10006;</button></div>`).join('')
-    + (list.length < BC_MAX_BTN ? `<div class="actions" style="padding:4px 0 0"><button class="btn ghost small" data-bc="${pre}add" type="button">+ Add manual button</button></div>` : '');
-}
-function bcPaintXb(){ const b = $('#bc_xb'); if (b) b.innerHTML = `<div class="note" style="margin:8px 0 4px"><b>Manual buttons on every card</b> (optional, up to ${BC_MAX_BTN}). They come after Play, Chat, Bot and Channel.</div>` + bcBtnRows(BC.xb, 'bcx'); }
-function bcPaintEdit(){
-  const box = $('#bc_edit'); if (!box) return; const e = BC.edit;
-  if (!e){ box.innerHTML = ''; return; }
-  box.innerHTML = `<div class="box" style="border:1px solid var(--gold)"><b>&#9998; Edit card: ${esc(e.title)}</b>
-    <p class="note" style="margin:6px 0 8px">${e.custom ? 'This card uses your own text.' : 'This is the automatic text; edit it to make your own.'} ${e.posted ? `Posted in ${e.posted} channel(s).` : 'Not posted yet.'} Allowed: &lt;b&gt; &lt;i&gt; &lt;u&gt; &lt;s&gt; &lt;a href=""&gt; &lt;code&gt; &lt;blockquote&gt;. Max ${e.has_cover ? 1024 : 4096} characters.</p>
-    <label class="field"><span>Card text</span><textarea id="bce_cap" rows="12" style="font-family:monospace"></textarea></label>
-    <div class="note" style="margin:8px 0 4px"><b>Manual buttons for this card only</b></div>${bcBtnRows(e.buttons, 'bce')}
-    <div class="actions" style="padding:8px 0 0"><button class="btn small" data-bc="esave" type="button">${e.posted ? 'Save and update posted cards' : 'Save'}</button>${e.posted ? '<button class="btn ghost small" data-bc="esaveonly" type="button">Save only</button>' : ''}<button class="btn ghost small" data-bc="ereset" type="button">Back to automatic</button><button class="btn ghost small" data-bc="eclose" type="button">Close</button></div></div>`;
-  $('#bce_cap').value = e.caption;
-}
-
-function bcPaintBtns(){                                          // the link buttons under the message: any number up to BC_MAX_BTN, each with its text and link
-  const box = $('#bc_btns'); if (!box) return;
-  box.innerHTML = `<div class="note" style="margin:8px 0 4px">Link buttons (optional, up to ${BC_MAX_BTN}). Two short ones share a row.</div>` + BC.btns.map((b, i) => `<div class="two" style="align-items:end"><label class="field"><span>Button ${i + 1} text</span><input id="bcb_t_${i}" maxlength="40" placeholder="Open" value="${esc(b.t)}"></label><label class="field"><span>Link</span><input id="bcb_u_${i}" type="url" inputmode="url" placeholder="https://" value="${esc(b.u)}"></label>${BC.btns.length > 1 ? `<button class="btn ghost small" data-bc="rmb:${i}" type="button" aria-label="Remove button ${i + 1}">&#10006;</button>` : ''}</div>`).join('')
-    + (BC.btns.length < BC_MAX_BTN ? `<div class="actions" style="padding:4px 0 0"><button class="btn ghost small" data-bc="addbtn" type="button">+ Add another button</button></div>` : '');
 }
 function bcImgNote(){ const n = $('#bc_imgnote'); if (n) n.innerHTML = BC.img ? `Photo ready (${BC.imgKb} KB) <button class="btn ghost small" data-bc="rmimg" type="button">Remove photo</button>` : ''; }
 function bcPickImage(inp){
@@ -4447,11 +4455,10 @@ function bcPickImage(inp){
 function bcInput(e){
   const t = e.target; if (!t || !t.id) return;
   if (t.id === 'bc_text'){ BC.text = t.value; bcPaintPreview(); } else if (t.id === 'bc_style'){ BC.style = t.value; bcPaintPreview(); }
-  else if (t.id === 'bc_aud') BC.aud = t.value; else if (t.id === 'bce_cap'){ if (BC.edit) BC.edit.caption = t.value; } else if (/^bc[ex]_[tuc]_\d+$/.test(t.id)){ const [pre, k, i] = t.id.split('_'), list = pre === 'bce' ? (BC.edit || {}).buttons : BC.xb; if (list && list[+i]) list[+i][{t:'text', u:'url', c:'color'}[k]] = t.value; } else if (t.id.startsWith('bcb_')){ const [, k, i] = t.id.split('_'); if (BC.btns[+i]) BC.btns[+i][k] = t.value; } else if (t.id === 'bc_ttl') BC.ttl = t.value; else if (t.id === 'bc_app') BC.app = t.checked;
+  else if (t.id === 'bc_aud') BC.aud = t.value; else if (t.id === 'bc_bt') BC.bt = t.value; else if (t.id === 'bc_bu') BC.bu = t.value; else if (t.id === 'bc_ttl') BC.ttl = t.value; else if (t.id === 'bc_app') BC.app = t.checked;
   else if (t.id === 'bc_q'){ BC.q = t.value; bcPaintStories(); }
 }
 document.addEventListener('input', bcInput);
-document.addEventListener('change', e => { if (e.target && /^bc[ex]_c_\d+$/.test(e.target.id)) bcInput(e); });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t && t.dataset && t.dataset.bcchk){ if (t.checked) BC.sel.add(t.dataset.bcchk); else BC.sel.delete(t.dataset.bcchk); bcPaintTools(); return; }       // the tick box of a story card
@@ -4470,19 +4477,6 @@ function bcClick(c){
   if ((m = c('[data-bc]'))){
     const k = m.dataset.bc;
     if (k === 'refresh'){ loadAdmin(); return true; }
-    if (k === 'bcxadd'){ if (BC.xb.length < BC_MAX_BTN) BC.xb.push({text:'', url:'', color:''}); bcPaintXb(); return true; }
-    if (k.startsWith('bcxrm:')){ BC.xb.splice(+k.slice(6), 1); bcPaintXb(); return true; }
-    if (k === 'bceadd'){ if (BC.edit && BC.edit.buttons.length < BC_MAX_BTN) BC.edit.buttons.push({text:'', url:'', color:''}); bcPaintEdit(); return true; }
-    if (k.startsWith('bcerm:')){ if (BC.edit) BC.edit.buttons.splice(+k.slice(6), 1); bcPaintEdit(); return true; }
-    if (k === 'eclose'){ BC.edit = null; bcPaintEdit(); return true; }
-    if (k === 'esave' || k === 'esaveonly' || k === 'ereset'){
-      const e = BC.edit; if (!e) return true;
-      if (k === 'ereset' && !confirm('Remove your own text and buttons of this card and go back to the automatic card?')) return true;
-      return run('bce', async () => { const r = await call({action: k === 'ereset' ? 'card_reset' : 'card_save', story_id: e.id, caption: e.caption, buttons: e.buttons.filter(b => b.text.trim() || b.url.trim()), apply: k !== 'esaveonly', has_cover: e.has_cover});
-        if (r.ok){ BC.edit = null; loadAdmin(); } });
-    }
-    if (k === 'addbtn'){ if (BC.btns.length < BC_MAX_BTN) BC.btns.push({t:'', u:''}); bcPaintBtns(); return true; }
-    if (k.startsWith('rmb:')){ BC.btns.splice(+k.slice(4), 1); if (!BC.btns.length) BC.btns.push({t:'', u:''}); bcPaintBtns(); return true; }
     if (k === 'bulkstop') return run('bcstop', async () => { await call({action: 'bulk_cancel'}); bcBulkPoll(); });
     if (k === 'rmimg'){ BC.img = ''; BC.imgKb = 0; const f = $('#bc_img'); if (f) f.value = ''; bcImgNote(); return true; }
     if (k === 'send' || k === 'test'){
@@ -4490,12 +4484,12 @@ function bcClick(c){
       if (!BC.text.trim()){ toast('Write the message first', 3000); return true; }
       if (!test && !confirm(`Send this message to ${n} member(s)?`)) return true;
       return run('bcs', async () => {
-        const r = await call({action: 'send', text: BC.text, style: BC.style, audience: aud, image: BC.img, buttons: BC.btns.filter(b => b.t.trim() || b.u.trim()).map(b => ({text: b.t.trim(), url: b.u.trim()})), ttl_hours: +BC.ttl || 0, in_app: BC.app});
-        if (r.ok && !test){ BC.text = ''; BC.img = ''; BC.imgKb = 0; BC.btns = [{t:'', u:''}]; A.bsub = 'history'; loadAdmin(); }
+        const r = await call({action: 'send', text: BC.text, style: BC.style, audience: aud, image: BC.img, btn_text: BC.bt, btn_url: BC.bu, ttl_hours: +BC.ttl || 0, in_app: BC.app});
+        if (r.ok && !test){ BC.text = ''; BC.img = ''; BC.imgKb = 0; BC.bt = ''; BC.bu = ''; A.bsub = 'history'; loadAdmin(); }
       });
     }
     if (k === 'addchan') return run('bcc', async () => { const v = $('#bc_chat').value.trim(); if (!v) return toast('Type the channel first', 3000); const r = await call({action: 'channel_add', chat: v}); if (r.ok) loadAdmin(); });
-    if (k === 'savesettings') return run('bcset', async () => { const r = await call({action: 'settings', auto: $('#bc_auto').checked, ask: $('#bc_ask').checked, cover: $('#bc_covset').value, chat_url: $('#bc_curl').value.trim(), bot_url: $('#bc_burl').value.trim(), channel_url: $('#bc_churl').value.trim(), extra_btns: BC.xb.filter(b => b.text.trim() || b.url.trim())}); if (r.ok) loadAdmin(); });
+    if (k === 'savesettings') return run('bcset', async () => { const r = await call({action: 'settings', auto: $('#bc_auto').checked, ask: $('#bc_ask').checked, cover: $('#bc_covset').value, chat_url: $('#bc_curl').value.trim(), bot_url: $('#bc_burl').value.trim()}); if (r.ok) loadAdmin(); });
   }
   if ((m = c('[data-bcsel]'))){                                  // Select all / Deselect all (the stories that match the search and the filters)
     const all = bcFiltered();
@@ -4508,13 +4502,6 @@ function bcClick(c){
     const who = `${n} stor${n === 1 ? 'y' : 'ies'}${FL.cards.cover === 'with' ? ' (only those with a cover)' : FL.cards.cover === 'without' ? ' (only those without a cover)' : ''}${flActive(FL.cards) ? ' that match the filters' : ''}`;
     if (!confirm(mode === 'delete' ? `Delete the posted cards of ${who} from all channels?\n\nStories without a posted card are skipped. Telegram may refuse very old messages.` : `Post the cards of ${who} to every channel that is on?\n\nHidden stories and stories that already have a card are skipped. This takes about 3 seconds per story.`)) return true;
     return run('bcbulk', async () => { const r = await call({action: 'bulk', mode, ids, cover: FL.cards.cover}); if (r.ok){ BC.d.bulk = {running: true, mode, total: n, done: 0, ok: 0, skipped: 0, failed: 0, current: '', started: 1, errors: []}; bcPaintBulk(); bcPaintTools(); bcBulkPoll(); } });
-  }
-  if ((m = c('[data-bcedit]'))){
-    const sid = m.dataset.bcedit;
-    return run('bced' + sid, async () => { const r = await cpPost('/api/admin/bcast', {action: 'card_get', story_id: sid});
-      if (!r.ok) return toast(r.note || 'Could not open the card', 4000);
-      const s = (BC.d.stories || []).find(x => String(x.id) === String(sid)) || {};
-      BC.edit = {id: sid, title: s.title || sid, caption: r.caption, custom: r.custom, buttons: r.buttons || [], posted: r.posted, has_cover: r.has_cover || !!s.cover}; bcPaintEdit(); const b = $('#bc_edit'); if (b) b.scrollIntoView({behavior: 'smooth', block: 'start'}); });
   }
   if ((m = c('[data-bcpost]'))){
     const [sid, mode] = m.dataset.bcpost.split('|');
@@ -4545,10 +4532,10 @@ async function loadAdmin(){
       const qs = new URLSearchParams({q: A.sq}); if (A.pub) qs.set('published', A.pub);
       const [d, cd] = await Promise.all([api('/api/admin/stories?' + qs, {signal: sig}), api('/api/admin/collections', {signal: sig}).catch(() => ({collections: []}))]); if (A.tab !== tab) return;
       A.list = d.stories; A.cols = cd.collections || []; A.colsLoaded = true;
-      body.innerHTML = `<div class="ctl"><input id="asq" type="search" placeholder="Search stories" value="${esc(A.sq)}" aria-label="Search stories"><select id="apub" aria-label="Visibility"><option value="">All</option><option value="1">Published</option><option value="0">Unpublished</option></select></div>
+      body.innerHTML = `<div class="ctl"><input id="asq" type="search" placeholder="Search stories" value="${esc(A.sq)}" aria-label="Search stories"><select id="apub" aria-label="Visibility"><option value="">All</option><option value="1">Published</option><option value="0">Hidden</option></select></div>
         <div class="ctl"><select id="asort" aria-label="Sort stories"><option value="az">A &rarr; Z</option><option value="za">Z &rarr; A</option><option value="eplow">Episodes 1 &rarr; &infin;</option><option value="ephigh">Episodes &infin; &rarr; 1</option><option value="newest">Newest first</option></select></div>
         <div id="fl_stories" style="margin:0 16px"></div>
-        <div class="actions" style="margin-bottom:12px"><button class="btn" id="newStory">Add a story</button><button class="btn ghost" id="selToggle">${A.selMode ? 'Cancel select' : 'Select'}</button></div><div id="astories"></div>`;
+        <div class="actions" style="margin-bottom:12px"><button class="btn" id="newStory">Add a story</button></div><div id="astories"></div>`;
       $('#apub').value = A.pub; $('#asort').value = A.sort; flPaint('stories'); paintAdminStories();
     } else if (tab === 'orders'){
       const qs = new URLSearchParams({limit: 40}); if (A.ostatus) qs.set('status', A.ostatus); if (A.oq) qs.set('q', A.oq);
@@ -4603,6 +4590,8 @@ async function loadAdmin(){
       paintAway();
     } else if (tab === 'bcast'){
       await bcastAdmin(body, sig, tab);
+    } else if (tab === 'reqctl'){
+      await reqCtlAdmin(body, sig, tab);
     } else if (tab === 'feedback'){
       await feedbackAdmin(body, sig, tab);
     } else if (tab === 'tiers'){
@@ -4640,39 +4629,6 @@ async function orderAction(oid, action){
     catch(e){ toast(adminErr(e)); }
     loadAdmin();
   });
-}
-const selIds = () => adminList().map(s => String(s.id)).filter(id => A.sel.has(id));      // only what is visible in this tab counts
-function selBar(){
-  if (!A.selMode) return '';
-  const n = selIds().length, b = (a, t, cls) => `<button class="btn small ${cls || 'ghost'}" data-bulk="${a}" type="button">${t}</button>`;
-  return `<div id="selbar" style="position:sticky;top:0;z-index:6;background:var(--surf);border:1px solid var(--gold);border-radius:14px;padding:10px;margin:0 0 10px"><div class="by" style="margin:0 0 8px"><b>${n} selected</b></div><div class="actions" style="padding:0;flex-wrap:wrap;gap:6px">${b('all', n === adminList().length && n ? 'Clear all' : 'Select all')}${b('publish', 'Publish')}${b('unpublish', 'Unpublish')}${b('complete', '&#10003; Complete', 'ok')}${b('delete', 'Delete', 'danger')}</div></div>`;
-}
-function selToggle(on){ A.selMode = on; if (!on) A.sel.clear(); const b = $('#selToggle'); if (b) b.textContent = on ? 'Cancel select' : 'Select'; paintAdminStories(); }
-function selFlip(id){ id = String(id); A.sel.has(id) ? A.sel.delete(id) : A.sel.add(id); paintAdminStories(); }
-async function bulkRun(kind){
-  const vis = adminList();
-  if (kind === 'all'){ const ids = vis.map(s => String(s.id)); const full = ids.length && ids.every(id => A.sel.has(id)); ids.forEach(id => full ? A.sel.delete(id) : A.sel.add(id)); return paintAdminStories(); }
-  let pick = vis.filter(s => A.sel.has(String(s.id)));
-  if (!pick.length) return toast('Select stories first');
-  if (kind === 'publish') pick = pick.filter(s => !s.published);
-  if (kind === 'unpublish') pick = pick.filter(s => s.published);
-  if (kind === 'complete') pick = pick.filter(s => stNorm(s) === 'ongoing');
-  if (!pick.length) return toast('Nothing to change in this selection');
-  const word = {publish: 'Publish', unpublish: 'Unpublish', complete: 'Mark as Completed', delete: 'Remove from the store'}[kind];
-  if (!confirm(`${word}: ${pick.length} stor${pick.length === 1 ? 'y' : 'ies'}?` + (kind === 'delete' ? '\n\nBuyers keep their purchase records. Episodes stay in the database.' : ''))) return;
-  await once('bulk', async () => {
-    let ok = 0, bad = 0;
-    for (const s of pick){
-      try{
-        if (kind === 'delete') await api('/api/admin/delete', {method: 'POST', retry: false, body: JSON.stringify({id: s.id})});
-        else if (kind === 'complete') await api('/api/admin/story/complete', {method: 'POST', retry: false, body: JSON.stringify({id: s.id})});
-        else await api('/api/admin/publish', {method: 'POST', retry: false, body: JSON.stringify({id: s.id, published: kind === 'publish'})});
-        ok++;
-      }catch(e){ bad++; }
-    }
-    toast(`${ok} done` + (bad ? `, ${bad} failed` : ''));
-  });
-  A.sel.clear(); A.selMode = false; loadAdmin(); loadHome();
 }
 async function adminPublish(id, to){ await once('pub' + id, async () => { try{ await api('/api/admin/publish', {method:'POST', retry:false, body: JSON.stringify({id, published: !!to})}); toast(to ? 'Story published' : 'Story hidden from the store'); }catch(e){ toast(adminErr(e)); } loadAdmin(); loadHome(); }); }
 async function adminDelete(id, title){
@@ -5094,10 +5050,10 @@ function openEpisodes(sid, title, topic = '', tname = '', scope = ''){
     <div class="box"><b>Episode list</b><div class="ctl" style="padding:0"><input id="m_q" type="search" placeholder="Search number or title" aria-label="Search episodes"><div class="by" id="m_total"></div></div>
       <div id="m_bulk" style="margin-top:10px"><b style="font-size:14px">Bulk actions</b>
         <div class="by" style="margin:4px 0">This page (<span id="b_n">0</span> episodes shown)</div>
-        <div class="actions" style="padding:0" data-bulkmode="page"><button class="btn ghost small" data-ebulk="free">Make free</button><button class="btn ghost small" data-ebulk="premium">Make premium</button><button class="btn ghost small" data-ebulk="free_days">Free for days&hellip;</button><button class="btn ghost small" data-ebulk="hide">Hide</button><button class="btn ghost small" data-ebulk="publish">Publish</button><button class="btn danger small" data-ebulk="delete">Delete</button></div>
+        <div class="actions" style="padding:0" data-bulkmode="page"><button class="btn ghost small" data-bulk="free">Make free</button><button class="btn ghost small" data-bulk="premium">Make premium</button><button class="btn ghost small" data-bulk="free_days">Free for days&hellip;</button><button class="btn ghost small" data-bulk="hide">Hide</button><button class="btn ghost small" data-bulk="publish">Publish</button><button class="btn danger small" data-bulk="delete">Delete</button></div>
         <div class="by" style="margin:10px 0 4px">A range of episode numbers</div>
         <div class="two"><label class="field"><span>From</span><input id="b_from" type="number" min="1" inputmode="numeric" placeholder="1"></label><label class="field"><span>To</span><input id="b_to" type="number" min="1" inputmode="numeric" placeholder="100"></label></div>
-        <div class="actions" style="padding:0" data-bulkmode="range"><button class="btn ghost small" data-ebulk="free">Make free</button><button class="btn ghost small" data-ebulk="premium">Make premium</button><button class="btn ghost small" data-ebulk="free_days">Free for days&hellip;</button><button class="btn ghost small" data-ebulk="hide">Hide</button><button class="btn ghost small" data-ebulk="publish">Publish</button><button class="btn danger small" data-ebulk="delete">Delete</button></div>
+        <div class="actions" style="padding:0" data-bulkmode="range"><button class="btn ghost small" data-bulk="free">Make free</button><button class="btn ghost small" data-bulk="premium">Make premium</button><button class="btn ghost small" data-bulk="free_days">Free for days&hellip;</button><button class="btn ghost small" data-bulk="hide">Hide</button><button class="btn ghost small" data-bulk="publish">Publish</button><button class="btn danger small" data-bulk="delete">Delete</button></div>
       </div></div><div id="m_list"></div>`;
   openSheet('epman'); loadManage(); loadSaved();
 }
@@ -5367,6 +5323,9 @@ document.addEventListener('click', async e => {
     $$('[data-rqgrp="' + key + '"] .rq-chip').forEach(b => { const on = b === m; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     return;
   }
+  if (c('#rqContact')){ const u = c('#rqContact').dataset.url; if (tg && tg.openTelegramLink) tg.openTelegramLink(u); else window.open(u, '_blank'); return; }
+  if (c('#rcSave')) return once('rcsave', saveReqCtl);
+  if ((m = c('#rcDefaults'))){ $('#rc_cmsg').value = m.dataset.rcc; $('#rc_lmsg').value = m.dataset.rcl; return toast('Default messages put in. Press Save.', 3000); }
   if (c('#rqPhotoRm')){ R.photo = ''; const f = $('#rq_photo'); if (f) f.value = ''; return paintRqPhoto(); }
   if (c('#rqSubmit')) return submitRequest();
   /* admin */
@@ -5488,9 +5447,6 @@ document.addEventListener('click', async e => {
   if (c('#sdPrev')) return sdGo(-1);
   if (c('#sdNext')) return sdGo(1);
   if ((m = c('[data-cpid]'))){ try{ navigator.clipboard.writeText(m.dataset.cpid).then(() => toast('Story ID copied: ' + m.dataset.cpid), () => toast('ID: ' + m.dataset.cpid)); }catch(e){ toast('ID: ' + m.dataset.cpid); } return true; }
-  if ((m = c('[data-bulk]'))) return bulkRun(m.dataset.bulk);
-  if (c('#selToggle')) return selToggle(!A.selMode);
-  if (A.selMode && (m = c('[data-sopen]')) && !c('button')) return selFlip(m.dataset.sopen);
   if ((m = c('[data-sopen]')) && !c('button')) return openStoryDetails(m.dataset.sopen);
   if ((m = c('[data-adel]'))) return adminDelete(m.dataset.adel, m.dataset.title);
   if ((m = c('[data-oact]'))) return orderAction(+m.dataset.oid, m.dataset.oact);
@@ -5544,7 +5500,7 @@ document.addEventListener('click', async e => {
   if (c('#m_check')) return runImport(true);
   if (c('#m_apply')){ if (!confirm('Import these episodes' + (M.tname && M.topic ? ' into ' + M.tname : '') + '?')) return; return runImport(false); }
   if (c('#m_bot')) return goBot(`import_${M.sid}_${M.topic || '0'}`);
-  if ((m = c('[data-ebulk]'))) return bulkAction(m.dataset.ebulk, m.parentElement.dataset.bulkmode);
+  if ((m = c('[data-bulk]'))) return bulkAction(m.dataset.bulk, m.parentElement.dataset.bulkmode);
   if ((m = c('[data-eedit]'))){ M.edit = +m.dataset.eedit; return renderManageList(); }
   if (c('#x_cancel')){ M.edit = null; return renderManageList(); }
   if ((m = c('[data-esave]'))) return saveEpisodeEdit(m.dataset.esave);
