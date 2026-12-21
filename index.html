@@ -2491,9 +2491,9 @@ const RC_FIELDS = [['platform', '&#128421;&#65039; Platform'], ['language', '&#1
 async function reqCtlAdmin(body, sig, tab){
   const c = await api('/api/admin/requests/config', {signal: sig}); if (A.tab !== tab) return;
   const sel = (id, v, opts) => `<select id="${id}">${opts.map(([k, t]) => `<option value="${k}"${v === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
-  body.innerHTML = `<div class="box"><b>&#128678; Open or close requests</b>
+  body.innerHTML = `<div class="box"><b>&#128587; Request Controller</b>
       <p class="note" style="margin:6px 0 8px">Decides what members can do under <b>Request a Story</b>, in the Mini App and in the bot. Saved changes work at once.</p>
-      <label class="field"><span><input type="checkbox" id="rc_open" ${c.open ? 'checked' : ''}> Requests are OPEN (untick to close them for everybody)</span></label></div>
+      <label class="field"><span>&#128678; <input type="checkbox" id="rc_open" ${c.open ? 'checked' : ''}> Requests are OPEN (untick to close them for everybody)</span></label></div>
     <div class="box"><b>&#128221; Form fields</b>
       <p class="note" style="margin:6px 0 8px">The story name is always asked and always required. For every other field choose Required, Optional or Off (Off = not asked at all).</p>
       ${RC_FIELDS.map(([k, t]) => `<label class="field"><span>${t}</span>${sel('rc_f_' + k, c.fields[k], [['required', 'Required'], ['optional', 'Optional'], ['off', 'Off']])}</label>`).join('')}</div>
@@ -3262,7 +3262,7 @@ const ATABS = [
   {k:'updates', ic:'📣', t:'Updates', d:'Daily reports and away mode'},
   {k:'bcast', ic:'📢', t:'Broadcast', d:'Messages, channel story cards, app messages'},
   {k:'feedback', ic:'💡', t:'Feedback', d:'Ideas and suggestions from members'},
-  {k:'reqctl', ic:'🙋', t:'Story Requests', d:'Fields, time limit, open or close'},
+  {k:'reqctl', ic:'🙋', t:'Request Controller', d:'Story request fields, time limit, open or close'},
   {k:'index', ic:'🗂️', t:'Index Bot', d:'Auto-publish files into stories'},
   {k:'stats', ic:'📊', t:'Analytics', d:'Sales, users and listeners'},
   {k:'audit', ic:'🧾', t:'Audit log', d:'Every admin action recorded'},
