@@ -1289,6 +1289,9 @@ html{overflow-x:hidden}body{padding-top:0;overflow-x:hidden;overflow-x:clip}    
 .dstats span.bad{border-color:var(--bad);color:var(--bad)}.dstats span.bad b{color:var(--bad)}
 #datasheet input[type=file]{padding:9px 10px;font-size:13.5px}
 @media (prefers-reduced-motion:reduce){.dbar i{transition:none}}
+.rail{counter-reset:trend}
+.rail .card.trend{counter-increment:trend}
+.card.trend .plain>b::before{content:counter(trend) " ";font:italic 700 1.35em var(--serif);color:var(--gold);margin-right:3px}
 </style>
 <script>(function(){var t='light';try{t=localStorage.getItem('ajt')||'light'}catch(e){}if(t!=='dark'&&t!=='warm')t='light';document.documentElement.setAttribute('data-theme',t)})();</script>
 </head>
@@ -1350,7 +1353,7 @@ html{overflow-x:hidden}body{padding-top:0;overflow-x:hidden;overflow-x:clip}    
 
 <script>
 /* ============ SETTINGS: edit these ============ */
-const API_URL      = "https://aj-bot-2.onrender.com";   // your bot server address
+const API_URL      = "https://ajfmstories.onrender.com";   // your bot server address
 const AUDIO_BOT_USERNAME = "AJFMAudioExpressBot";      // if a different bot sends the audio, put its username here (without @); empty = the same bot as the store
 const BOT_USERNAME = "AjFMStoriesPremium_bot";      // your bot, without @
 const CURRENCY     = "₹";
@@ -1732,7 +1735,8 @@ const secRail = (title, items, key, render = homeCard, lead = '') => items && it
   <div class="rail${lead ? ' hasart' : ''}">${lead}${items.map(render).join('')}</div>` : '';
 const left = until => { const s = until - Date.now() / 1000; if (s <= 0) return tr('ended'); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
 const dealBadge = s => !FREE_BUILD && s.deal ? `-${s.deal.pct}% OFF` : '';
-const big = u => typeof u === 'string' ? u.replace('size=thumb', 'size=full') : u;      // the large home cards use the full-size picture
+const big = u => u;      // the large home cards use the full-size picture
+const pfmCard = s => card(s).replace('card cwrap', 'card cwrap trend');
 const slide = s => `<button class="slide" data-story="${esc(s.id)}" aria-label="Open ${esc(s.title)}">${cover(big(s.cover), dealBadge(s))}<div class="sinfo"><b>${esc(s.title)}</b><small>${esc([mainGenre(s)].filter(Boolean).join(' | '))}</small>${accOf(s) !== 'premium' ? `<span class="btn small" data-vfstory="${esc(s.id)}">&#128275; Verify to unlock</span>` : `<span class="btn small">&#9654; ${tr('listen')}</span>`}</div></button>`;
 const dealCard = s => `<div class="card cwrap"><button class="plain" data-story="${esc(s.id)}" aria-label="Open ${esc(s.title)}">${cover(s.cover, dealBadge(s))}<b>${esc(s.title)}</b><span class="pr"><s>${money(s.min_price)}</s>${money(s.eff_price)}</span><small class="cd" data-until="${s.deal.until}">${tr('ends')} ${left(s.deal.until)}</small></button>${atcBtn(s)}</div>`;
 const upCard = s => { const on = S.wish.has(s.id); return `<div class="card up"><button class="plain" data-story="${esc(s.id)}" aria-label="Open ${esc(s.title)}">${cover(s.cover, tr('soon'))}<b>${esc(s.title)}</b><small>${esc(mainGenre(s))}</small></button><button class="wish${on ? ' on' : ''}" data-wish="${esc(s.id)}" aria-pressed="${on}" aria-label="Wishlist">${on ? '&#9829;' : '&#9825;'}</button></div>`; };
@@ -1802,7 +1806,7 @@ function renderHome(){
   if (!S.feed.seeded){ S.feed.items = [...h.recommended]; S.feed.seeded = true; }
   const sections = [
     awayBanner(),
-    secRail(tr('trending'), hero, heroKey, slide),
+    secRail(tr('trending'), hero, heroKey, pfmCard),
     !FREE_BUILD && dealsP.length ? `<div class="flash"><div class="sechead"><h2 class="sec">&#9889; ${tr('flash')}</h2></div><div class="rail">${dealsP.map(dealCard).join('')}</div></div>` : '',
     !FREE_BUILD && tier ? `<div class="sechead"><h2 class="sec">${tr('deals')}</h2></div><div class="chips" id="tierChips">${h.tiers.map((t2, i) => `<button class="chip${t2 === tier ? ' on' : ''}" data-tier="${i}">${esc(t2.max ? tr('under', {p: money(t2.max)}) : money(t2.over + 1) + '+')}</button>`).join('')}</div><div class="rail">${tier.items.filter(x => accOf(x) !== 'free').map(tierCard).join('')}</div>` : '',
     ...(h.collections || []).map(colSection),
