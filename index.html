@@ -3785,13 +3785,15 @@ const inSub = (s, k) => k === 'all' ? true : k === 'soon' ? s.published && noEps
 const flNew = () => ({genres: new Set(), mode: 'any', status: '', lang: '', voice: '', cover: 'any', posted: '', open: false});
 const FL = {stories: flNew(), cards: flNew()};
 const flCover = s => typeof s.cover === 'boolean' ? s.cover : isImg(s.cover);
-const flStatus = s => { if (!(s.episodes > 0)) return 'soon'; const x = String(s.status || 'Ongoing').trim().toLowerCase(); return x === 'ongoing' || x === 'completed' ? x : 'other'; };
+const flLang = s => String(s.language || '').trim() || 'Hindi';      // no language saved = Hindi, as on the cards
+const flStatus = s => { if (!(s.episodes != null ? s.episodes > 0 : s.ep_to != null)) return 'soon';      // the Story cards list has ep_from / ep_to, no count
+   const x = String(s.status || 'Ongoing').trim().toLowerCase(); return x === 'ongoing' || x === 'completed' ? x : 'other'; };
 const flActive = f => f.genres.size + (f.status ? 1 : 0) + (f.lang ? 1 : 0) + (f.voice ? 1 : 0) + (f.cover !== 'any' ? 1 : 0) + (f.posted ? 1 : 0);
 const genreOk = (s, f) => !f || (f === 'none' ? !mainGenres(s).length && !subGenres(s).length : f.startsWith('m:') ? mainGenres(s).includes(f.slice(2)) : subGenres(s).includes(f.slice(2)));
 function flMatch(s, f){
   if (f.genres.size){ const hit = [...f.genres].map(g => genreOk(s, g)); if (!(f.mode === 'all' ? hit.every(Boolean) : hit.some(Boolean))) return false; }
   if (f.status && flStatus(s) !== f.status) return false;
-  if (f.lang && String(s.language || '').trim().toLowerCase() !== f.lang.toLowerCase()) return false;
+  if (f.lang && flLang(s).toLowerCase() !== f.lang.toLowerCase()) return false;
   if (f.voice && String(s.voice || '').trim().toLowerCase() !== f.voice.toLowerCase()) return false;
   if (f.cover !== 'any' && flCover(s) !== (f.cover === 'with')) return false;
   if (f.posted && !!s.posted !== (f.posted === 'yes')) return false;
@@ -3800,7 +3802,7 @@ function flMatch(s, f){
 function flSummary(f){
   const g = [...f.genres].map(x => x === 'none' ? 'No genre' : x.slice(2)), P = [];
   if (g.length) P.push(g.join(f.mode === 'all' ? ' + ' : ' / '));
-  if (f.status) P.push({ongoing: 'Ongoing', completed: 'Completed', other: 'Soon / other'}[f.status]);
+  if (f.status) P.push({ongoing: 'Ongoing', completed: 'Completed', soon: 'Soon', other: 'Other status'}[f.status]);
   if (f.lang) P.push(f.lang); if (f.voice) P.push(f.voice);
   if (f.cover !== 'any') P.push(f.cover === 'with' ? 'With cover' : 'No cover');
   if (f.posted) P.push(f.posted === 'yes' ? 'Posted' : 'Not posted');
@@ -3811,7 +3813,7 @@ function flPaint(key){
   const f = FL[key], list = key === 'stories' ? A.list : ((BC.d && BC.d.stories) || []), n = flActive(f);
   const m = new Map(), sb = new Map(), lg = new Map(), vo = new Map(); let none = 0;
   list.forEach(s => { const mg = mainGenres(s), sg = subGenres(s); if (!mg.length && !sg.length) none++; mg.forEach(g => m.set(g, (m.get(g) || 0) + 1)); sg.forEach(g => { if (!mg.includes(g)) sb.set(g, (sb.get(g) || 0) + 1); });
-    const l = String(s.language || '').trim(), v = String(s.voice || '').trim(); if (l) lg.set(l, (lg.get(l) || 0) + 1); if (v) vo.set(v, (vo.get(v) || 0) + 1); });
+    const l = flLang(s), v = String(s.voice || '').trim(); if (l) lg.set(l, (lg.get(l) || 0) + 1); if (v) vo.set(v, (vo.get(v) || 0) + 1); });
   const srt = x => [...x.entries()].sort((a, b) => a[0].localeCompare(b[0])), chip = (v, label, c) => `<button class="chip${f.genres.has(v) ? ' on' : ''}" data-flt="${key}" data-fk="g" data-fv="${esc(v)}" type="button" aria-pressed="${f.genres.has(v)}">${esc(label)} <small>${c}</small></button>`;
   const sel = (k, label, opts, cur) => `<label class="field"><span>${label}</span><select data-flsel="${key}|${k}">${opts.map(([v, tx]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(tx)}</option>`).join('')}</select></label>`;
   const named = x => [['', 'All'], ...srt(x).map(([g, c]) => [g, `${g} (${c})`])];
