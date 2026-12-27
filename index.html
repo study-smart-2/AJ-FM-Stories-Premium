@@ -3782,13 +3782,13 @@ const inCollection = s => (A.cols || []).some(c => (c.story_ids || []).map(Strin
 const noEps = s => !(s.episodes > 0);                                   // not one episode added yet = Soon (an unpublished story is only in All and Unpublished: no status tab, no Soon)
 const inSub = (s, k) => k === 'all' ? true : k === 'soon' ? s.published && noEps(s) : k === 'unpub' ? !s.published : k.startsWith('st:') ? s.published && !noEps(s) && !inCollection(s) && stNorm(s) === k.slice(3) : ((A.cols.find(c => 'c:' + c.id === k) || {story_ids: []}).story_ids.map(String).includes(String(s.id)));      // a story inside a collection is not shown in the status tabs
 /* Multi-filter panel shared by the Stories tab (FL.stories) and Broadcast > Story cards (FL.cards): genres (tap several, match Any / All), status, language, voice, cover and (cards) posted - all at the same time. */
-const flNew = () => ({genres: new Set(), mode: 'any', status: '', lang: '', voice: '', cover: 'any', posted: '', open: false});
+const flNew = () => ({genres: new Set(), mode: 'any', status: '', lang: '', voice: '', cover: 'any', posted: '', pub: '', open: false});
 const FL = {stories: flNew(), cards: flNew()};
 const flCover = s => typeof s.cover === 'boolean' ? s.cover : isImg(s.cover);
 const flLang = s => String(s.language || '').trim() || 'Hindi';      // no language saved = Hindi, as on the cards
 const flStatus = s => { if (!(s.episodes != null ? s.episodes > 0 : s.ep_to != null)) return 'soon';      // the Story cards list has ep_from / ep_to, no count
    const x = String(s.status || 'Ongoing').trim().toLowerCase(); return x === 'ongoing' || x === 'completed' ? x : 'other'; };
-const flActive = f => f.genres.size + (f.status ? 1 : 0) + (f.lang ? 1 : 0) + (f.voice ? 1 : 0) + (f.cover !== 'any' ? 1 : 0) + (f.posted ? 1 : 0);
+const flActive = f => f.genres.size + (f.status ? 1 : 0) + (f.lang ? 1 : 0) + (f.voice ? 1 : 0) + (f.cover !== 'any' ? 1 : 0) + (f.posted ? 1 : 0) + (f.pub ? 1 : 0);
 const genreOk = (s, f) => !f || (f === 'none' ? !mainGenres(s).length && !subGenres(s).length : f.startsWith('m:') ? mainGenres(s).includes(f.slice(2)) : subGenres(s).includes(f.slice(2)));
 function flMatch(s, f){
   if (f.genres.size){ const hit = [...f.genres].map(g => genreOk(s, g)); if (!(f.mode === 'all' ? hit.every(Boolean) : hit.some(Boolean))) return false; }
@@ -3797,6 +3797,7 @@ function flMatch(s, f){
   if (f.voice && String(s.voice || '').trim().toLowerCase() !== f.voice.toLowerCase()) return false;
   if (f.cover !== 'any' && flCover(s) !== (f.cover === 'with')) return false;
   if (f.posted && !!s.posted !== (f.posted === 'yes')) return false;
+  if (f.pub && (s.published !== false && s.published !== 0) !== (f.pub === 'yes')) return false;
   return true;
 }
 function flSummary(f){
@@ -3805,6 +3806,7 @@ function flSummary(f){
   if (f.status) P.push({ongoing: 'Ongoing', completed: 'Completed', soon: 'Soon', other: 'Other status'}[f.status]);
   if (f.lang) P.push(f.lang); if (f.voice) P.push(f.voice);
   if (f.cover !== 'any') P.push(f.cover === 'with' ? 'With cover' : 'No cover');
+  if (f.pub) P.push(f.pub === 'yes' ? 'Published' : 'Unpublished');
   if (f.posted) P.push(f.posted === 'yes' ? 'Posted' : 'Not posted');
   return P.join(' | ');
 }
@@ -3824,7 +3826,7 @@ function flPaint(key){
       <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:170px;overflow:auto;margin:6px 0 10px">${srt(m).map(([g, c]) => chip('m:' + g, g, c)).join('')}${none ? chip('none', 'No genre', none) : ''}</div>
       ${sb.size ? `<small class="note">Sub genres</small><div style="display:flex;flex-wrap:wrap;gap:6px;max-height:130px;overflow:auto;margin:6px 0 10px">${srt(sb).map(([g, c]) => chip('s:' + g, g, c)).join('')}</div>` : ''}
       <div class="two" style="margin:0">${sel('status', 'Status', [['', 'All'], ['ongoing', 'Ongoing'], ['completed', 'Completed'], ['soon', 'Soon (no episodes)'], ['other', 'Other status']], f.status)}${sel('cover', 'Cover', [['any', 'All'], ['with', 'With a cover'], ['without', 'Without a cover']], f.cover)}</div>
-      <div class="two" style="margin:0">${lg.size ? sel('lang', 'Language', named(lg), f.lang) : ''}${vo.size ? sel('voice', 'Voice', named(vo), f.voice) : ''}${key === 'cards' ? sel('posted', 'Card', [['', 'All'], ['yes', 'Already posted'], ['no', 'Not posted yet']], f.posted) : ''}</div></div>` : ''}`;
+      <div class="two" style="margin:0">${lg.size ? sel('lang', 'Language', named(lg), f.lang) : ''}${vo.size ? sel('voice', 'Voice', named(vo), f.voice) : ''}${sel('pub', 'Visibility', [['', 'All'], ['yes', 'Published'], ['no', 'Unpublished']], f.pub)}${key === 'cards' ? sel('posted', 'Card', [['', 'All'], ['yes', 'Already posted'], ['no', 'Not posted yet']], f.posted) : ''}</div></div>` : ''}`;
 }
 const flRefresh = key => { flPaint(key); if (key === 'stories') paintAdminStories(); else bcPaintStories(); };
 document.addEventListener('click', e => {                         // the filter panel: open / close, genre chips, clear
