@@ -3194,10 +3194,11 @@ function renderStory(){
       <div class="tags">${mainGenres(s).map(g => `<button class="tag gold" type="button" data-subtag="1" data-main="${esc(g)}">${esc(g)}</button>`).join('')}${subGenres(s).length ? `<span class="tag" style="background:none;border:0;opacity:.6;padding-left:4px">${tr('ssub')}</span>` + subGenres(s).map(g => `<button class="tag" type="button" style="opacity:.8" data-subtag="1" data-main="${esc(mainGenres(s)[0] || '')}" data-sub="${esc(g)}">${esc(g)}</button>`).join('') : ''}${s.language ? `<span class="tag">${esc(s.language)}</span>` : ''}${s.voice ? `<span class="tag">${esc(s.voice)} voice</span>` : ''}
       <span class="tag${s.status === 'Ongoing' ? ' live' : ' gold'}">${esc(s.status || 'Ongoing')}</span>${ac === 'free' || a.full || a.admin || !(s.options || []).length ? '' : `<span class="tag gold">${esc(range)}</span>`}${s.published === false ? '<span class="tag warn">Unpublished</span>' : ''}</div></div>
     ${s.preview ? `<div class="desc clamp" id="desc" data-tx="${esc(s.preview)}">${esc(tx(s.preview))}</div><div class="pad"><button class="link" id="more">${tr('smore')}</button></div>` : ''}
-    <div class="stats"><div class="stat"><small>${tr('splat')}</small><b>${esc(s.platform || '-')}</b></div><div class="stat"><small>${tr('seps')}</small><b>${esc(s.episodes_text || (s.ep_first && s.ep_last ? s.ep_first + '-' + s.ep_last : V.totalAll || 0))}</b></div>
+    <div class="stats"><div class="stat"><small>${tr('splat')}</small><b>${esc(s.platform || '-')}</b></div><div class="stat"><small>${tr('seps')}</small><b>${esc(autoEps(s.status, s.ep_last || V.totalAll) || 0)}</b></div>
       <div class="stat"><small>${tr('shrs')}</small><b>${s.seconds ? Math.round(s.seconds / 3600) || '<1' : 0}</b></div></div>
     ${ownedSummary(a)}${act}
     ${ac !== 'premium' && !a.full && !a.admin ? '<div class="pad" style="margin-bottom:8px"><button class="btn block" data-vf="1" type="button">&#128275; Verify to unlock</button></div>' : ''}
+    ${/^https:\/\//.test(s.channel_link || '') ? `<div class="pad" style="margin-bottom:8px"><a class="btn ghost block" style="display:block;text-align:center;text-decoration:none" href="${esc(s.channel_link)}" data-chl="1">&#128226; Channel Link</a></div>` : ''}
     ${showPlans ? `<h3 class="h3" id="plans">${ac === 'both' ? 'Or buy a premium plan to skip verification' : tr('splan')}</h3><div id="planPills">${plansHtml()}</div>` : (a.admin && ac !== 'free' ? adminPlansHtml() : '')}
     <h3 class="h3">${shownTopics().length ? tr('stopics') : tr('slisten')}</h3><div id="topicCards">${cards}</div>
     ${s.notes ? `<h3 class="h3">${tr('snotes')}</h3><div class="tnotes" data-tx="${esc(s.notes)}">${esc(tx(s.notes))}</div>` : ''}${showPlans ? `<div class="sbar" id="sbar">${sbarHtml()}</div>` : ''}`;
@@ -3214,7 +3215,8 @@ function renderTopicPage(){
       <div class="irow"><span class="ic">&#9889;</span><span><b>Instant delivery</b><small>${esc(HOW_IT_WORKS)}</small></span></div>
       <div class="irow"><span class="ic">&#128274;</span><span><b>Protected listening</b><small>Tap an episode and the audio bot opens and sends it to you. It stays in the chat for 48 hours. Forwarding and saving are switched off.</small></span></div>
       <div class="irow"><span class="ic">&#128172;</span><span><b>Questions before you buy?</b><small>Tap Buy now to open our bot. It answers your doubts first, then shows how to pay.</small></span></div>`}
-    <h3 class="h3">Episodes</h3>${accOf(V.story) !== 'premium' && !full ? '<div class="pad" style="margin-bottom:8px"><button class="btn block ghost" data-vf="1" type="button">&#128275; Verify to unlock</button></div>' : ''}<div id="epBox"></div>${full || accOf(V.story) === 'free' ? '' : `<div class="sbar" id="sbar">${sbarHtml()}</div>`}`;
+    <h3 class="h3">Episodes</h3>${accOf(V.story) !== 'premium' && !full ? '<div class="pad" style="margin-bottom:8px"><button class="btn block ghost" data-vf="1" type="button">&#128275; Verify to unlock</button></div>' : ''}
+    ${/^https:\/\//.test(s.channel_link || '') ? `<div class="pad" style="margin-bottom:8px"><a class="btn ghost block" style="display:block;text-align:center;text-decoration:none" href="${esc(s.channel_link)}" data-chl="1">&#128226; Channel Link</a></div>` : ''}<div id="epBox"></div>${full || accOf(V.story) === 'free' ? '' : `<div class="sbar" id="sbar">${sbarHtml()}</div>`}`;
   renderEps();
 }
 function freeLeft(ts){                                    // time left of a free window: "3d left", "5h left"
@@ -4939,7 +4941,7 @@ function readPostText(raw, plain){
 function fillEditor(f, plain){
   const P = v => (plain && v) ? plainText(v) : v, set = (id, v) => { if (v) $(id).value = P(v); };
   set('#e_title', plain && f.title ? fixCase(plainText(f.title)) : f.title); set('#e_platform', f.platform); set('#e_author', f.author); set('#e_genre', f.genre); set('#e_sub', f.sub_genre);
-  set('#e_lang', f.language); set('#e_voice', f.voice); set('#e_epstext', f.episodes_text); set('#e_preview', f.description);
+  set('#e_lang', f.language); set('#e_voice', f.voice); set('#e_preview', f.description);
   if (f.status) $('#e_status').value = f.status;
 }
 async function openEditor(id){
@@ -4965,7 +4967,8 @@ async function openEditor(id){
     <label class="field"><span>Sub genres</span><input id="e_sub" value="${esc(hasSubField(s) ? (s.sub_genre || '') : subGenres(s).join(', '))}" placeholder="Forced Marriage, Revenge and Retribution"><small class="note">Separate genres with a comma, "and" or "&amp;". Main genres are the filters members browse by; sub genres show on the story page.</small></label>
     <div class="two"><label class="field"><span>Status</span><input id="e_status" list="e_status_l" maxlength="30" placeholder="Ongoing"><datalist id="e_status_l"><option value="Ongoing"><option value="Completed"><option value="Upcoming"></datalist></label><label class="field"><span>Voice</span><input id="e_voice" value="${esc(s.voice || '')}" placeholder="Human"></label></div>
     <label class="field"><span>Access type (used in Free + Premium mode)</span><select id="e_access"><option value="premium">Only Premium: buy with pay</option><option value="free">Only Free: unlock with verification</option><option value="both">Free + Premium: verify, or buy a plan to skip</option></select></label>
-    <label class="field"><span>Episodes label (optional, e.g. 1101 To 1150)</span><input id="e_epstext" value="${esc(s.episodes_text || '')}"></label>
+    <label class="field"><span>Episodes (automatic)</span><input id="e_epstext" data-last="${Number(s.last_ep) || 0}" value="${esc(autoEps(s.status, s.last_ep))}" readonly disabled></label>
+    <label class="field"><span>Original source link (only admin sees it)</span><input id="e_source" type="url" placeholder="https://..." value="${esc(s.source_url || '')}"></label>
     <label class="field check"><input type="checkbox" id="e_pub" ${s.published === false ? '' : 'checked'}><span style="margin:0">Published (visible in the store)</span></label>
     <label class="field check"><input type="checkbox" id="e_feat" ${s.featured ? 'checked' : ''}><span style="margin:0">Feature on the home page</span></label>
     <label class="field"><span>Cover emoji or image link</span><input id="e_cover" value="${esc(/^data:/.test(E.cover) ? '' : E.cover)}" placeholder="📖"></label>
@@ -5019,12 +5022,16 @@ function addPacks(sel, pre){                      // pre = prefix of the four ge
   for (let a = start; a <= end; a += size) $(sel + ' .psec[data-kind="pack"] .pbody').insertAdjacentHTML('beforeend', optRow({label: `Episodes ${a}-${Math.min(a + size - 1, end)}`, price, days: 0, from: a, to: Math.min(a + size - 1, end)}, true, 'pack'));
   if (!total){ g('start').value = ''; toast(`Pack ${start}-${end} added. Total is blank, so tap Add packs again for the next pack.`, 5000); }
 }
+const autoEps = (status, last) => String(status || 'Ongoing').trim().toLowerCase() === 'ongoing' ? '1 To Ongoing' : Number(last) > 0 ? '1 To ' + Number(last) : '';
+document.addEventListener('change', e => { if (e.target && e.target.id === 'e_status'){ const box = $('#e_epstext'); if (box) box.value = autoEps(e.target.value, box.dataset.last); } });
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('[data-chl]'); const w = window.Telegram && Telegram.WebApp;      // open inside Telegram
+  if (a && w && w.openTelegramLink && /^https:\/\/t\.me\//.test(a.href)){ e.preventDefault(); w.openTelegramLink(a.href); } });
 async function saveEditor(){
   await once('save', async () => {
     const title = $('#e_title').value.trim();
     if (!title) return toast('Add a title first');
     const story = {id: E.id || 's' + Date.now(), title, author: $('#e_author').value.trim(), genre: splitGenres($('#e_genre').value).join(', '), sub_genre: splitGenres($('#e_sub').value).join(', '), language: $('#e_lang').value.trim(),
-      status: $('#e_status').value, access: $('#e_access').value, voice: $('#e_voice').value.trim(), episodes_text: $('#e_epstext').value.trim(), published: $('#e_pub').checked, featured: $('#e_feat').checked, upgrade_cut: $('#e_ucut').value === '' ? null : Number($('#e_ucut').value), update_days: $('#e_udays').value.trim() === '' ? null : Math.max(0, Math.min(365, parseInt($('#e_udays').value) || 0)), update_time: $('#e_utime').value || '', free_days: $('#e_fdays').value.trim() === '' ? null : Math.max(0, Math.min(365, parseInt($('#e_fdays').value) || 0)),
+      status: $('#e_status').value, access: $('#e_access').value, voice: $('#e_voice').value.trim(), episodes_text: '', published: $('#e_pub').checked, featured: $('#e_feat').checked, upgrade_cut: $('#e_ucut').value === '' ? null : Number($('#e_ucut').value), update_days: $('#e_udays').value.trim() === '' ? null : Math.max(0, Math.min(365, parseInt($('#e_udays').value) || 0)), update_time: $('#e_utime').value || '', free_days: $('#e_fdays').value.trim() === '' ? null : Math.max(0, Math.min(365, parseInt($('#e_fdays').value) || 0)),
       platform: ($('#e_platform') ? $('#e_platform').value.trim() : (s.platform || '')),
       aliases: $('#e_aliases').value.split('\n').map(x => x.trim()).filter(Boolean),
       cover: E.photo || $('#e_cover').value.trim() || (isImg(E.cover) ? E.cover : ''), preview: $('#e_preview').value.trim(), notes: $('#e_notes').value.trim(), options: readPlans('#e_opts').concat(readPairs())};
@@ -5036,7 +5043,7 @@ async function saveEditor(){
     const badPlan = story.options.find(o => (o.to && !o.from) || (o.from && o.to && o.from > o.to)); if (badPlan) return toast(`Plan "${badPlan.label}": From must not be bigger than To (leave To blank for ongoing)`, 5000);
     const planErr = planProblem(story.options.concat(sAutoEdits), false); if (planErr) return toast(planErr, 5000);
     const btn = $('#saveStory'); btn.disabled = true; btn.textContent = 'Saving...';
-    const body = {story, allow_free: false, confirm_affects: false, auto_edits: sAutoEdits.map(planPayload)};
+    const body = {story, allow_free: false, confirm_affects: false, auto_edits: sAutoEdits.map(planPayload), ...($('#e_source') ? {source_url: $('#e_source').value.trim()} : {})};
     try{
       let r;
       for (;;){
