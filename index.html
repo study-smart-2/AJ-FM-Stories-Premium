@@ -4918,13 +4918,14 @@ const fixCase = s => (s && /[a-z]/i.test(s) && (s === s.toUpperCase() || s === s
 function readPostText(raw, plain){
   const T = x => plain ? plainText(x) : String(x);
   const lines = T(raw).replace(/\r/g, '').split('\n');
-  const KEYS = [['title', /^(story\s*name|story\s*title|title|name)$/], ['status', /^status$/], ['platform', /^(platform|source)$/], ['language', /^language$/],
+  const KEYS = [['title', /^(story\s*name|story\s*title|title|name)$/], ['status', /^status$/], ['platform', /^platform$/], ['aliases', /^(other\s*titles?|other\s*name|hindi\s*name)$/], ['source_link', /^(original\s*source(\s*link)?|source\s*link|source)$/], ['channel_link', /^channel(\s*link)?$/],
+    ['notes', /^notes$/], ['published', /^published$/], ['featured', /^featured$/], ['free_days', /^free\s*ep\s*days$/], ['upgrade_cut', /^upgrade\s*cut$/], ['update_days', /^bot\s*update\s*days$/], ['update_time', /^report\s*time$/], ['language', /^language$/],
     ['author', /^(author|writer|narrator|by)$/], ['genre', /^(main\s*genre|genre)$/], ['sub_genre', /^(sub\s*genre|sub-genre|subgenre)$/], ['episodes_text', /^(episodes?|eps)$/], ['voice', /^voice$/],
     ['description', /^(story\s*description|description|synopsis|summary|about)$/]];
   const out = {}; let cur = null;
   for (let ln of lines){
     ln = ln.replace(/^[^\p{L}\p{N}]+/u, '').replace(/[\u2022\u25CF]/g, '').trim();                 // drop the leading emoji / bullet
-    const m = ln.match(/^([\p{L}][\p{L}\s\-]{1,24}?)\s*[:\uFF1A\-\u2013\u2014]+\s*(.*)$/u);
+    const m = ln.match(/^([\p{L}][\p{L}\s\-]{1,24}?)\s*(?:[:\uFF1A]+|\s[\-\u2013\u2014]+\s)\s*(.*)$/u);
     const key = m ? (KEYS.find(k => k[1].test(m[1].trim().toLowerCase())) || [])[0] : null;
     if (key){ cur = key; out[key] = (m[2] || '').trim(); }
     else if (cur && cur !== 'description' && ln && !out[cur]) out[cur] = ln;                         // value written on the next line
@@ -4943,6 +4944,10 @@ function fillEditor(f, plain){
   set('#e_title', plain && f.title ? fixCase(plainText(f.title)) : f.title); set('#e_platform', f.platform); set('#e_author', f.author); set('#e_genre', f.genre); set('#e_sub', f.sub_genre);
   set('#e_lang', f.language); set('#e_voice', f.voice); set('#e_preview', f.description);
   if (f.status) $('#e_status').value = f.status;
+  const raw = (id, v) => { if (v && $(id)) $(id).value = v; };                       // links and numbers are never converted
+  raw('#e_aliases', f.aliases && (Array.isArray(f.aliases) ? f.aliases.join('\n') : String(f.aliases).split(/\s*[;|]\s*/).join('\n')));
+  raw('#e_source', f.source_link); raw('#e_channel', f.channel_link); raw('#e_notes', f.notes); raw('#e_fdays', f.free_days); raw('#e_ucut', f.upgrade_cut); raw('#e_udays', f.update_days); raw('#e_utime', f.update_time);
+  for (const [id, v] of [['#e_pub', f.published], ['#e_feat', f.featured]]) if (v && $(id)){ const yes = /^(yes|y|true|1|on)$/i.test(v); if ($(id).type === 'checkbox') $(id).checked = yes; else $(id).value = yes ? '1' : '0'; }
 }
 async function openEditor(id){
   Object.assign(E, {id: id || null, cover: '', photo: ''});
@@ -4968,6 +4973,7 @@ async function openEditor(id){
     <div class="two"><label class="field"><span>Status</span><input id="e_status" list="e_status_l" maxlength="30" placeholder="Ongoing"><datalist id="e_status_l"><option value="Ongoing"><option value="Completed"><option value="Upcoming"></datalist></label><label class="field"><span>Voice</span><input id="e_voice" value="${esc(s.voice || '')}" placeholder="Human"></label></div>
     <label class="field"><span>Access type (used in Free + Premium mode)</span><select id="e_access"><option value="premium">Only Premium: buy with pay</option><option value="free">Only Free: unlock with verification</option><option value="both">Free + Premium: verify, or buy a plan to skip</option></select></label>
     <label class="field"><span>Episodes (automatic)</span><input id="e_epstext" data-last="${Number(s.last_ep) || 0}" value="${esc(autoEps(s.status, s.last_ep))}" readonly disabled></label>
+    <label class="field"><span>Channel link (members see it)</span><input id="e_channel" type="url" placeholder="https://t.me/..." value="${esc(s.channel_url || '')}"></label>
     <label class="field"><span>Original source link (only admin sees it)</span><input id="e_source" type="url" placeholder="https://..." value="${esc(s.source_url || '')}"></label>
     <label class="field check"><input type="checkbox" id="e_pub" ${s.published === false ? '' : 'checked'}><span style="margin:0">Published (visible in the store)</span></label>
     <label class="field check"><input type="checkbox" id="e_feat" ${s.featured ? 'checked' : ''}><span style="margin:0">Feature on the home page</span></label>
@@ -5043,7 +5049,7 @@ async function saveEditor(){
     const badPlan = story.options.find(o => (o.to && !o.from) || (o.from && o.to && o.from > o.to)); if (badPlan) return toast(`Plan "${badPlan.label}": From must not be bigger than To (leave To blank for ongoing)`, 5000);
     const planErr = planProblem(story.options.concat(sAutoEdits), false); if (planErr) return toast(planErr, 5000);
     const btn = $('#saveStory'); btn.disabled = true; btn.textContent = 'Saving...';
-    const body = {story, allow_free: false, confirm_affects: false, auto_edits: sAutoEdits.map(planPayload), ...($('#e_source') ? {source_url: $('#e_source').value.trim()} : {})};
+    const body = {story, allow_free: false, confirm_affects: false, auto_edits: sAutoEdits.map(planPayload), ...($('#e_source') ? {source_url: $('#e_source').value.trim()} : {}), ...($('#e_channel') ? {channel_url: $('#e_channel').value.trim()} : {})};
     try{
       let r;
       for (;;){
